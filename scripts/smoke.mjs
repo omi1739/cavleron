@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 /**
- * Release 1 smoke test.
+ * Releases 1–2 smoke test.
  *
  * Serves the exported `out/` folder, drives a real Chrome/Chromium through every
- * Release 1 tool, downloads the results and checks the actual files (dimensions,
- * magic bytes, page counts, rotations, transparency). Run `npm run build` first.
+ * Release 1 tool and the Release 2 scanner tools, downloads the results and
+ * checks the actual files (dimensions, magic bytes, page counts, rotations,
+ * transparency). Run `npm run build` first.
  *
  * Usage:
  *   npm run smoke

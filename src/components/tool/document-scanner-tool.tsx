@@ -461,7 +461,6 @@ export function DocumentScannerTool() {
     }
   };
 
-
   const usableQuad = draft ? isUsableQuad(draft.quad, SCAN_MIN_QUAD_AREA[target]) : true;
   const filterOption = SCAN_FILTER_OPTIONS.find((option) => option.id === draft?.filter);
   const targetOption = SCAN_TARGET_OPTIONS.find((option) => option.id === target);
