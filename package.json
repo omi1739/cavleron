@@ -4,7 +4,7 @@
   "private": true,
   "description": "Free, browser-based document, PDF and student productivity tools.",
   "scripts": {
-    "dev": "next dev",
+    "dev": "node scripts/sync-vendor.mjs && next dev",
     "build": "node scripts/sync-vendor.mjs && next build && node scripts/fix-export-paths.mjs",
     "start": "npm run preview",
     "typecheck": "tsc --noEmit",
@@ -22,6 +22,7 @@
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",
+    "@techstark/opencv-js": "^5.0.0-release.1",
     "@types/node": "^22.19.0",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",

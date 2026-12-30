@@ -3,7 +3,9 @@
 #
 # Note on CSP: Next.js static export hydrates pages with inline scripts, so
 # 'unsafe-inline' is required for script-src unless you add hashes at build time.
-# No third-party scripts are loaded in Release 1.
+# 'wasm-unsafe-eval' lets the scanner worker compile its same-origin OpenCV.js
+# WebAssembly module; plain eval() stays blocked. No third-party scripts are
+# loaded. Camera access is same-origin only and never requested on page load.
 
 /*
   X-Content-Type-Options: nosniff
@@ -11,7 +13,7 @@
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(self), microphone=(), geolocation=(), payment=(), usb=()
   Cross-Origin-Opener-Policy: same-origin
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
 
 /sw.js
   Cache-Control: no-cache
@@ -19,3 +21,7 @@
 
 /pdf.worker.min.mjs
   Cache-Control: public, max-age=31536000, immutable
+
+/vendor/opencv.js
+  Cache-Control: public, max-age=31536000, immutable
+  Content-Type: text/javascript; charset=utf-8

@@ -27,3 +27,6 @@ yarn-error.log*
 
 # local tooling
 /.scratch
+
+# vendored static assets copied from node_modules by scripts/sync-vendor.mjs
+/public/vendor/
