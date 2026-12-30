@@ -81,6 +81,17 @@ export const SCAN_PAGE_EDGE = 2400;
 /** How many pages one scanning session can hold. */
 export const MAX_SCAN_PAGES = 30;
 
+/**
+ * Smallest share of the photo a page outline may cover and still be accepted,
+ * per document type. Receipts and cards are legitimately small in the frame.
+ */
+export const SCAN_MIN_QUAD_AREA: Record<ScanTarget, number> = {
+  document: 0.1,
+  book: 0.1,
+  receipt: 0.05,
+  card: 0.02,
+};
+
 export const SCAN_FORMAT_LABEL: Record<OutputFormat, string> = {
   jpeg: "JPG",
   png: "PNG",

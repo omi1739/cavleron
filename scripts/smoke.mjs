@@ -360,21 +360,59 @@ const imageDataUrls = await fixturePage.evaluate(() => {
   s.bezierCurveTo(320, 330, 520, 368, 720, 342);
   s.stroke();
 
+  // Document photo — a white page with printed text, tilted on a dark desk.
+  const doc = document.createElement("canvas");
+  doc.width = 1200;
+  doc.height = 1600;
+  const d = doc.getContext("2d");
+  const desk = d.createLinearGradient(0, 0, 1200, 1600);
+  desk.addColorStop(0, "#3a3129");
+  desk.addColorStop(1, "#241f1a");
+  d.fillStyle = desk;
+  d.fillRect(0, 0, 1200, 1600);
+  const r3 = seeded(99);
+  for (let i = 0; i < 6000; i += 1) {
+    d.fillStyle = `rgba(255,255,255,${r3() * 0.05})`;
+    d.fillRect(r3() * 1200, r3() * 1600, 3, 3);
+  }
+  d.save();
+  d.beginPath();
+  d.moveTo(170, 200);
+  d.lineTo(1050, 150);
+  d.lineTo(1090, 1440);
+  d.lineTo(200, 1490);
+  d.closePath();
+  d.fillStyle = "#f8f6f1";
+  d.fill();
+  d.clip();
+  d.fillStyle = "#1d2732";
+  d.font = "bold 62px Georgia";
+  d.fillText("Physics Lab Report", 300, 330);
+  d.font = "34px Georgia";
+  for (let i = 0; i < 16; i += 1) {
+    d.fillStyle = i % 4 === 3 ? "#2f7d63" : "#28313b";
+    d.fillRect(300, 420 + i * 58, i % 4 === 3 ? 480 : 700, 16);
+  }
+  d.restore();
+
   return {
     photo: photo.toDataURL("image/jpeg", 0.94),
     logo: logo.toDataURL("image/png"),
     signature: sig.toDataURL("image/png"),
+    document: doc.toDataURL("image/jpeg", 0.92),
   };
 });
 await saveDataUrl(imageDataUrls.photo, path.join(FIX, "photo.jpg"));
 await saveDataUrl(imageDataUrls.logo, path.join(FIX, "logo.png"));
 await saveDataUrl(imageDataUrls.signature, path.join(FIX, "signature.png"));
+await saveDataUrl(imageDataUrls.document, path.join(FIX, "document.jpg"));
 await fixturePage.close();
 
 const FILES = {
   photo: path.join(FIX, "photo.jpg"),
   logo: path.join(FIX, "logo.png"),
   signature: path.join(FIX, "signature.png"),
+  document: path.join(FIX, "document.jpg"),
   fake: path.join(FIX, "fake.jpg"),
   doc1: path.join(FIX, "doc1.pdf"),
   doc2: path.join(FIX, "doc2.pdf"),
@@ -516,6 +554,7 @@ await step("Home, legal pages, SEO files and brand assets respond", async () => 
     "/icons/icon-maskable-512.png",
     "/icons/apple-touch-icon.png",
     "/pdf.worker.min.mjs",
+    "/vendor/opencv.js",
     "/sw.js",
   ]) {
     const response = await page.request.get(`${BASE}${url}`);
@@ -887,6 +926,62 @@ await step("Merges two PDFs with reorder, rotate and removal; thumbnails render"
   const sizes = pages.map((p) => `${Math.round(p.getWidth())}x${Math.round(p.getHeight())}`);
   assert(JSON.stringify(sizes) === JSON.stringify(["400x600", "400x600", "600x500", "500x700"]), `unexpected order/sizes ${JSON.stringify(sizes)}`);
   tracker.assertClean("pdf merge");
+});
+
+console.log("\nDocument scanner");
+await step("Detects a page, corrects perspective, enhances it and exports a 1-page PDF", async () => {
+  const page = await openPage();
+  const tracker = trackPageErrors(page);
+  await page.goto(`${BASE}/document-scanner/`, { waitUntil: "load" });
+  await upload(page, FILES.document);
+  // Edge detection runs in the scanner worker (OpenCV.js is fetched on demand).
+  const preview = page.locator('img[alt="Preview of the corrected and enhanced page"]').first();
+  await preview.waitFor({ timeout: 90000 });
+  const previewBox = await preview.boundingBox();
+  assert(previewBox && previewBox.width > 80 && previewBox.height > 80, "corrected preview is empty");
+  // OpenCV detection on this clean photo should find the page, not fall back.
+  await page.getByText("The page outline was found automatically").waitFor({ timeout: 30000 });
+  // Four draggable corner handles are offered for manual correction.
+  assert(
+    (await page.getByRole("button", { name: /^(Top|Bottom)-(left|right) corner/i }).count()) === 4,
+    "expected four corner handles",
+  );
+
+  await page.getByRole("button", { name: "Add page to document" }).click();
+  await page.getByText("1 page scanned").waitFor({ timeout: 90000 });
+  await page.getByRole("button", { name: /^Create PDF \(1 page\)$/ }).click();
+  await page.getByText("Your PDF is ready").waitFor({ timeout: 60000 });
+  const dl = await downloadByClick(page, page.getByRole("button", { name: /^Download PDF$/ }));
+  assert(dl.suggested.endsWith(".pdf"), `unexpected filename ${dl.suggested}`);
+  assert(dl.bytes.subarray(0, 5).toString("ascii") === "%PDF-", "missing PDF header");
+  const pdf = await PDFDocument.load(dl.bytes);
+  assert(pdf.getPageCount() === 1, `expected 1 page, got ${pdf.getPageCount()}`);
+  const size = pdf.getPage(0).getSize();
+  assert(
+    Math.abs(size.width - 595.28) < 0.5 && Math.abs(size.height - 841.89) < 0.5,
+    `unexpected page size ${size.width}x${size.height}`,
+  );
+  tracker.assertClean("document scanner");
+  await page.close();
+});
+
+console.log("\nID card scanner");
+await step("ID card scanner cleans a card photo and exports a 1-page PDF", async () => {
+  const page = await openPage();
+  const tracker = trackPageErrors(page);
+  await page.goto(`${BASE}/id-card-scanner/`, { waitUntil: "load" });
+  await page.getByRole("heading", { name: "Front of the card", exact: true }).waitFor({ timeout: 15000 });
+  await upload(page, FILES.document, 0);
+  // The corrected front preview appears once the camera-side worker finishes.
+  await page.locator('img[alt="Corrected front of the card"]').waitFor({ timeout: 90000 });
+  await page.getByRole("button", { name: /^Create PDF$/ }).click();
+  await page.getByText("Your ID card PDF is ready").waitFor({ timeout: 60000 });
+  const dl = await downloadByClick(page, page.getByRole("button", { name: /^Download PDF$/ }));
+  assert(dl.suggested === "id-card.pdf", `unexpected filename ${dl.suggested}`);
+  const pdf = await PDFDocument.load(dl.bytes);
+  assert(pdf.getPageCount() === 1, `expected 1 page with only a front, got ${pdf.getPageCount()}`);
+  tracker.assertClean("id card scanner");
+  await page.close();
 });
 
 console.log("\nService worker");

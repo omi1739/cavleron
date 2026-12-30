@@ -206,7 +206,7 @@ export function IdCardScannerTool() {
 
   const createPdf = async () => {
     if (!front || exporting) return;
-    if (!isUsableQuad(front.quad) || (back && !isUsableQuad(back.quad))) {
+    if (!isUsableQuad(front.quad, 0.02) || (back && !isUsableQuad(back.quad, 0.02))) {
       setError("One of the card outlines crosses over or is too small. Fix the corners before creating the PDF.");
       return;
     }

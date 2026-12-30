@@ -121,7 +121,7 @@ export function CameraCapture({ onCapture, onClose, busy = false, captureLabel =
     if (!track) return;
     const next = !torchOn;
     try {
-      await track.applyConstraints({ advanced: [{ torch: next }] } as MediaTrackConstraints);
+      await track.applyConstraints({ advanced: [{ torch: next }] } as unknown as MediaTrackConstraints);
       setTorchOn(next);
     } catch {
       setHasTorch(false);

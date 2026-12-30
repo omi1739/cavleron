@@ -45,6 +45,13 @@ export default function PrivacyPage() {
         your browser and operating system updated, and avoid using tools on shared or public computers when working with
         sensitive documents.
       </p>
+      <p>
+        <strong>Camera access (document scanner and ID card scanner).</strong> These tools ask your browser for camera
+        permission only after you press Start camera — never when the page opens. The microphone is never requested.
+        The live camera stream is switched off when you close the scanner panel or leave the page, and the photos you
+        capture stay in your browser&rsquo;s memory for processing and download; they are not uploaded or saved. You can
+        always use the gallery/file picker instead of the camera.
+      </p>
 
       <h2>3. Information we do not collect</h2>
       <ul>

@@ -68,10 +68,12 @@ export default function AboutPage() {
 
       <h2>What is available now</h2>
       <p>
-        Release 1 focuses on the core tools students need most: a photo resizer, signature resizer and cleaner, image
-        compression, images-to-PDF, PDF merge, crop and rotate, and an image format converter. The{" "}
-        <Link href="/#roadmap">roadmap</Link> shows what is planned next — a full document scanner, academic cover pages
-        and calculators, a poster designer, advanced PDF management, and Bangla/English OCR.
+        Release 1 covers the core tools students need most: a photo resizer, signature resizer and cleaner, image
+        compression, images-to-PDF, PDF merge, crop and rotate, and an image format converter. Release 2 adds the
+        document scanner — camera capture, automatic page-edge detection, perspective correction, clean-up filters,
+        multi-page PDF and direct JPG/PNG export — plus an ID card scanner that puts the front and back of a card on one
+        page or two. The <Link href="/#roadmap">roadmap</Link> shows what is planned next — academic cover pages and
+        calculators, a poster designer, advanced PDF management, and Bangla/English OCR.
       </p>
 
       <h2>How processing stays on your device</h2>
@@ -80,6 +82,11 @@ export default function AboutPage() {
         Workers to keep heavy processing off the interface thread, and JavaScript PDF libraries that run inside your
         browser. Your files never need to travel over the network. You can read the details in our{" "}
         <Link href="/privacy/">Privacy Policy</Link>.
+      </p>
+      <p>
+        Larger helpers are only downloaded the first time a tool needs them — the PDF page renderer when you preview a
+        PDF, and the page-edge detector (OpenCV.js) when you start scanning — so the rest of the site stays fast on
+        slower phones.
       </p>
 
       <h2>Support the project</h2>

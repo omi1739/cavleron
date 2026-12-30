@@ -17,6 +17,7 @@ import { applyScanFilter } from "../lib/scanner/enhance";
 import { clampPoint, insetQuad, isUsableQuad, orderQuad, quadArea, quadToPixels, type Point } from "../lib/scanner/math";
 import {
   DETECT_MAX_EDGE,
+  SCAN_MIN_QUAD_AREA,
   SCAN_PAGE_EDGE,
   type DetectPayload,
   type DetectResult,
@@ -101,13 +102,6 @@ function loadOpenCv(): Promise<OpenCv> {
 
 /* ───────────────────────────── Edge detection ───────────────────────────── */
 
-const DETECT_MIN_SHARE: Record<ScanTarget, number> = {
-  document: 0.12,
-  book: 0.12,
-  receipt: 0.05,
-  card: 0.03,
-};
-
 const FALLBACK_INSET: Record<ScanTarget, number> = {
   document: 0.05,
   book: 0.06,
@@ -139,7 +133,9 @@ function detectCandidate(cv: OpenCv, image: RgbaImage, target: ScanTarget): Cand
     cv.findContours(dilated, contours, hierarchy, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE);
 
     const imageArea = image.width * image.height;
-    const minShare = DETECT_MIN_SHARE[target];
+    const minArea = SCAN_MIN_QUAD_AREA[target];
+    // Contours may sit slightly inside the true page edge, so filter a touch lower.
+    const minShare = minArea * 0.9;
     let best: Candidate | null = null;
 
     for (let index = 0; index < contours.size(); index += 1) {
@@ -168,7 +164,7 @@ function detectCandidate(cv: OpenCv, image: RgbaImage, target: ScanTarget): Cand
               );
             }
             const quad = orderQuad(points);
-            if (!quad || !isUsableQuad(quad, minShare * 0.8)) continue;
+            if (!quad || !isUsableQuad(quad, minArea)) continue;
             const quadShare = quadArea(quad);
             if (!best || quadShare > best.area) best = { quad, area: quadShare };
             break;

@@ -2,7 +2,7 @@
 
 Free, browser-based photo, PDF and student productivity tools. No account, no watermark, and files are processed on the user's device with Canvas, Web Workers and JavaScript libraries — nothing is uploaded to a server.
 
-Built with Next.js (static export), TypeScript and Tailwind CSS. The project is released in stages; **Release 1 (Core Tools)** is complete.
+Built with Next.js (static export), TypeScript and Tailwind CSS. The project is released in stages; **Release 1 (Core Tools)** and **Release 2 (Document Scanner)** are complete.
 
 ## What is in Release 1
 
@@ -16,7 +16,17 @@ Built with Next.js (static export), TypeScript and Tailwind CSS. The project is 
 | Crop & Rotate | `/crop-rotate/` | 90° rotation, straighten up to ±45°, flip, draggable crop box, format and quality options |
 | PDF Merge | `/pdf-merge/` | Up to 20 PDFs / 1,500 pages; lazy page thumbnails; reorder, rotate, remove pages; remove whole files |
 
-Site pages: home (`/`), About, Privacy Policy, Terms, Contact, and a 404 page. Planned tools for Releases 2–6 are listed on the homepage roadmap and are not clickable as working tools yet.
+## What is in Release 2
+
+| Tool | Route | What it does |
+| --- | --- | --- |
+| Document Scanner | `/document-scanner/` | Camera capture or gallery photos; OpenCV.js edge detection with four-corner manual correction; perspective correction; seven filters plus shadow/brightness/contrast/sharpen sliders; up to 30 pages per session; multi-page PDF (A4/Letter/A3, orientation, margin, quality) or JPG/PNG per page |
+| ID Card Scanner | `/id-card-scanner/` | Front and optional back photo, each with its own outline and filter; places both sides on one page or on separate pages |
+
+Scanner types: Document, Book page, Receipt and ID/card, each with its own minimum outline size and starting filter. On-demand loading: OpenCV.js is fetched from `/vendor/opencv.js` only inside the scanner worker the first time a photo is detected — never on page load and never on the homepage.
+
+Site pages: home (`/`), About, Privacy Policy, Terms, Contact, and a 404 page. Planned tools for Releases 3–6 are listed on the homepage roadmap and are not clickable as working tools yet.
+
 
 ## Getting started
 
@@ -35,13 +45,13 @@ npm run dev        # http://localhost:3000
 | `npm run typecheck` | TypeScript check without emitting files |
 | `npm run test` | Unit tests (Vitest) for pure helpers |
 | `npm run smoke` | End-to-end checks against the exported `out/` folder in real Chrome (run `npm run build` first) |
-| `npm run lint` | Not configured yet — add ESLint before Release 2 if desired |
+| `npm run lint` | Not configured yet — add ESLint before Release 3 if desired |
 
 `out/` is a plain static site: every route is emitted as `<route>/index.html`, so it can be hosted on Cloudflare Pages, Netlify, GitHub Pages, an S3 bucket or any static web server. No Node server is needed in production.
 
 Two build steps exist for practical reasons and need no action on your side:
 
-- `scripts/sync-vendor.mjs` copies the PDF.js **legacy** worker from `node_modules/pdfjs-dist/legacy/build/` to `public/pdf.worker.min.mjs`. The legacy build includes polyfills so PDF previews also work in browsers such as Chrome 136 or Safari 18; the regular build requires very new JavaScript built-ins.
+- `scripts/sync-vendor.mjs` copies the PDF.js **legacy** worker from `node_modules/pdfjs-dist/legacy/build/` to `public/pdf.worker.min.mjs`, and OpenCV.js from `node_modules/@techstark/opencv-js/dist/opencv.js` to `public/vendor/opencv.js`. The legacy PDF worker includes polyfills so PDF previews also work in browsers such as Chrome 136 or Safari 18 (the regular build requires very new JavaScript built-ins). OpenCV.js (~13 MB, with its WebAssembly embedded) is served as a static file and fetched only by the scanner worker when edge detection is first used; `public/vendor/` is git-ignored.
 - `scripts/fix-export-paths.mjs` flattens Next.js 16's per-segment prefetch files on Windows (`out/about/__next.about/__PAGE__.txt` → `out/about/__next.about.__PAGE__.txt`), which otherwise 404 and log console errors during client-side navigation. It is a no-op on macOS/Linux.
 
 ## Environment variables
@@ -67,10 +77,12 @@ Other hosts: upload the contents of `out/`. If your host does not read `_headers
 
 ## Privacy and claims
 
-- Release 1 loads **no ads, analytics, trackers or third-party scripts**. Fonts are self-hosted by `next/font` at build time. The privacy copy ("processed in your browser, nothing uploaded to our servers") is therefore accurate for this release.
+- Releases 1–2 load **no ads, analytics, trackers or third-party scripts**. Fonts are self-hosted by `next/font` at build time, and OpenCV.js is served from this site's own `/vendor/opencv.js`. The privacy copy ("processed in your browser, nothing uploaded to our servers") is therefore accurate for these releases.
 - If ads or analytics are added later, update the Privacy Policy and the "no third-party scripts" statements before shipping.
 - The service worker (`public/sw.js`) caches only the site's own pages and static assets for offline use. It never sees the files users select, because those are read directly into memory as `Blob`/`ArrayBuffer` data.
-- Size presets in the photo and signature tools are explicitly labelled as generic helpers — they are not claimed to match any passport, visa, exam or job application's official rules.
+- The scanner requests camera permission only after the user presses **Start camera** (never on page load), never requests the microphone, and stops every camera track when the panel closes, the capture finishes or the component unmounts. The gallery picker is always available as an alternative.
+- The scanner never crops silently: the detected outline is shown with four draggable corners before a page is added, and when no clear outline is found a best-guess inset is shown with an explicit warning.
+- Size presets in the photo and signature tools are explicitly labelled as generic helpers — they are not claimed to match any passport, visa, exam or job application's official rules. Scanner page sizes (A4, US Letter, A3) are general page sizes, not official requirements of any office.
 - Every accepted file is validated by its magic bytes (`src/lib/files.ts`), not just its extension or MIME type.
 
 ## Architecture
@@ -86,18 +98,21 @@ src/
   lib/
     image/             Image worker types, pure math helpers, worker client
     pdf/               PDF types, worker client, lazy PDF.js loader
+    scanner/           Scanner types, geometry/homography math, warp, filters, worker client
     files.ts           Magic-byte sniffing and validation limits
     format.ts, download.ts, errors.ts, seo.ts, tools.ts, site.ts
   workers/
     image.worker.ts    Image decode / orient / clean / crop / resize / encode
-    pdf.worker.ts      pdf-lib powered images→PDF and PDF merge
+    pdf.worker.ts      pdf-lib powered images→PDF, PDF merge and ID card→PDF
+    scanner.worker.ts  OpenCV.js edge detection, perspective warp and filters
 public/
   pdf.worker.min.mjs   PDF.js legacy worker (copied from node_modules/pdfjs-dist/legacy/build)
+  vendor/opencv.js     OpenCV.js (copied from node_modules/@techstark/opencv-js/dist, git-ignored)
   sw.js, _headers, icons/, favicon.ico, og-image.png
 scripts/
-  sync-vendor.mjs      Copy the PDF.js legacy worker into public/ before building
+  sync-vendor.mjs      Copy the PDF.js legacy worker and OpenCV.js into public/ before building
   fix-export-paths.mjs Flatten Next.js segment prefetch files on Windows
-  smoke.mjs            Headless-Chrome end-to-end checks for every Release 1 tool
+  smoke.mjs            Headless-Chrome end-to-end checks for every Release 1–2 tool
 ```
 
 ### How a tool processes a file
@@ -106,8 +121,10 @@ scripts/
 2. For images, `src/lib/image/client.ts` hands the work to `src/workers/image.worker.ts`, one image at a time. The worker decodes off the main thread, applies orientation, cleanup, crop, resize, flatten and encoding, and posts the resulting `Blob` back. `cancelImageProcessing()` terminates the worker and rejects pending jobs with a `cancelled` error.
 3. For PDFs, `src/workers/pdf.worker.ts` bundles `pdf-lib` and is only loaded when the user exports. PDF Merge uses the `pdfjs-dist` legacy build lazily on the main thread to validate/open files and draw page thumbnails near the viewport (legacy build for compatibility with browsers such as Chrome 136 / Safari 18); encrypted files are rejected with a clear message.
 4. The result is offered as a download through an object URL, which is revoked when replaced or unmounted.
+5. For the scanner (Release 2), `src/lib/scanner/client.ts` sends the photo to `src/workers/scanner.worker.ts`. `detectDocumentQuad()` loads OpenCV.js via `importScripts("/vendor/opencv.js")` inside that worker (first scan only), grayscales, blurs, runs Canny + `findContours` + `approxPolyDP` and returns the largest usable four-corner outline as normalised coordinates, or an inset fallback with a warning. `renderScanPage()` warps the chosen quad with a backward-mapped bilinear homography (`src/lib/scanner/warp.ts`), applies the filter chain (`src/lib/scanner/enhance.ts` — adaptive shadow removal, levels, Otsu black & white, unsharp mask), rotates by 90° steps and encodes the page. `cancelScanProcessing()` terminates the worker, which frees the OpenCV module's memory.
+6. ID card PDFs and scanned pages reuse the same pdf-lib worker (`idCardPdf` message), so PDF creation stays off the main thread.
 
-### Limits (Release 1)
+### Limits (Releases 1–2)
 
 | Limit | Value |
 | --- | --- |
@@ -117,21 +134,23 @@ scripts/
 | Images per PDF | 50 |
 | PDF file size | 100 MB each |
 | PDFs per merge / total pages | 20 files / 1,500 pages |
+| Scanned pages per session | 30 |
+| Scanned page resolution | rectified then capped at 2,400 px on the longest side |
 
-Password-protected PDFs are not supported in Release 1 (the merge tool explains how to unlock them with a PDF app you trust). HEIC/HEIF photos are not supported; export them as JPG first.
+Password-protected PDFs are not supported yet (the merge tool explains how to unlock them with a PDF app you trust). HEIC/HEIF photos are not supported; export them as JPG first. Edge detection runs on a 1,024 px copy; the corner editor still maps to the full-resolution photo.
 
 ## Testing
 
 ```bash
-npm run test        # Vitest unit tests for pure helpers (44 tests)
+npm run test        # Vitest unit tests for pure helpers (75 tests)
 npm run typecheck
 npm run build
-npm run smoke       # 14 end-to-end checks in real Chrome against out/
+npm run smoke       # 16 end-to-end checks in real Chrome against out/
 ```
 
-`scripts/smoke.mjs` serves `out/` with the production CSP headers and drives a real Chrome/Chromium through every tool: photo and signature resizing (checking real pixel output and transparency), batch WebP compression, target-size JPEG compression, images→PDF (page sizes, order, embedded image dimensions), JPG conversion with white flattening, crop/rotate, PDF merge (thumbnails via PDF.js, reorder/rotate/remove, corrupt-file rejection), client-side navigation, the service worker, SEO tags and static assets. Set `CHROME_PATH` if Chrome/Edge is not in a standard location. On a failure it saves a screenshot and path under the OS temp folder (`student-toolkit-smoke/`).
+`scripts/smoke.mjs` serves `out/` with the production CSP headers and drives a real Chrome/Chromium through every tool: photo and signature resizing (checking real pixel output and transparency), batch WebP compression, target-size JPEG compression, images→PDF (page sizes, order, embedded image dimensions), JPG conversion with white flattening, crop/rotate, PDF merge (thumbnails via PDF.js, reorder/rotate/remove, corrupt-file rejection), the document scanner (OpenCV detection runs in the worker, corrected preview renders, page added, 1-page A4 PDF downloaded), the ID card scanner (front photo cleaned, 1-page PDF), client-side navigation, the service worker, SEO tags and static assets. Set `CHROME_PATH` if Chrome/Edge is not in a standard location. On a failure it saves a screenshot and path under the OS temp folder (`student-toolkit-smoke/`).
 
-Unit tests cover byte sniffing (`src/lib/files.ts`), formatting/parsing helpers (`src/lib/format.ts`) and dimension math (`src/lib/image/math.ts`). Before a public launch, also run a manual smoke test on a real phone: add and process files with each tool, cancel a long operation, try a wrong file type, and test offline reload after the service worker installs.
+Unit tests cover byte sniffing (`src/lib/files.ts`), formatting/parsing helpers (`src/lib/format.ts`), dimension math (`src/lib/image/math.ts`) and the scanner pipeline (`src/lib/scanner/math.ts` — quad ordering, convexity, homography; `src/lib/scanner/warp.ts` — perspective warp, resizing, filters, Otsu threshold, shadow removal). Before a public launch, also run a manual smoke test on a real phone: add and process files with each tool, capture from the camera and check the stream stops, cancel a long operation, try a wrong file type, and test offline reload after the service worker installs.
 
 ## Pre-launch checklist
 
@@ -145,7 +164,7 @@ Unit tests cover byte sniffing (`src/lib/files.ts`), formatting/parsing helpers 
 ## Release roadmap
 
 - **Release 1 — Core Tools (done):** the seven tools above plus site pages, validation, downloads, SEO, PWA basics.
-- **Release 2 — Document Scanner:** camera capture, OpenCV.js edge detection and perspective correction, filters, multi-page PDF, ID card and book/receipt modes.
+- **Release 2 — Document Scanner (done):** camera capture and gallery import, OpenCV.js edge detection with manual corner correction, perspective correction, filters and shadow reduction, multi-page scanning with reorder/rotate/delete, single-page and multi-page PDF, JPG/PNG export, ID card scanner (one page or two), book/receipt/card scan modes.
 - **Release 3 — Student Productivity:** cover page maker with local storage, CGPA/GPA/attendance calculators, routine maker, study planner, exam countdown, deadline tracker, word counter, case converter, citation formatter.
 - **Release 4 — Poster Designer:** Konva editor, templates, layers, snapping, undo/redo, PNG/JPG/PDF export.
 - **Release 5 — Advanced PDF:** split, compress, PDF to image, page manager, annotate/watermark/page numbers, password protect/remove, PDF inspector.
@@ -153,4 +172,4 @@ Unit tests cover byte sniffing (`src/lib/files.ts`), formatting/parsing helpers 
 
 ## Credits and licences
 
-Third-party libraries are used under their own licences: Next.js and React (MIT), Tailwind CSS (MIT), pdf-lib (MIT), PDF.js / pdfjs-dist (Apache-2.0), @pdf-lib/fontkit (MIT). Fonts (Manrope, Newsreader, Noto Sans Bengali) are served through `next/font` under the SIL Open Font License. Icons in `src/components/icons.tsx` are original to this project. Brand images in `public/` were generated for this project.
+Third-party libraries are used under their own licences: Next.js and React (MIT), Tailwind CSS (MIT), pdf-lib (MIT), PDF.js / pdfjs-dist (Apache-2.0), @pdf-lib/fontkit (MIT), OpenCV.js via `@techstark/opencv-js` (Apache-2.0). Fonts (Manrope, Newsreader, Noto Sans Bengali) are served through `next/font` under the SIL Open Font License. Icons in `src/components/icons.tsx` are original to this project. Brand images in `public/` were generated for this project.

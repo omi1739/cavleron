@@ -24,6 +24,7 @@ import { insetQuad, isUsableQuad, type Quad } from "@/lib/scanner/math";
 import {
   MAX_SCAN_PAGES,
   SCAN_FILTER_OPTIONS,
+  SCAN_MIN_QUAD_AREA,
   SCAN_PAGE_EDGE,
   SCAN_PREVIEW_EDGE,
   SCAN_TARGET_OPTIONS,
@@ -280,7 +281,7 @@ export function DocumentScannerTool() {
 
   const addPage = async () => {
     if (!draft || adding) return;
-    if (!isUsableQuad(draft.quad)) {
+    if (!isUsableQuad(draft.quad, SCAN_MIN_QUAD_AREA[target])) {
       setError(
         "Those four corners cross over or are too close together. Drag them to the corners of your page, then add the page again.",
       );
@@ -461,7 +462,7 @@ export function DocumentScannerTool() {
   };
 
 
-  const usableQuad = draft ? isUsableQuad(draft.quad) : true;
+  const usableQuad = draft ? isUsableQuad(draft.quad, SCAN_MIN_QUAD_AREA[target]) : true;
   const filterOption = SCAN_FILTER_OPTIONS.find((option) => option.id === draft?.filter);
   const targetOption = SCAN_TARGET_OPTIONS.find((option) => option.id === target);
 
@@ -543,8 +544,6 @@ export function DocumentScannerTool() {
           }}
         />
       )}
-
-  const usableQuad = draft ? isUsableQuad(draft.quad) : true;
 
       {draft && (
         <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
