@@ -1,0 +1,11 @@
+# Normalise line endings so Windows and Linux (CI / Cloudflare Pages) checkouts match.
+* text=auto eol=lf
+
+# Binary assets
+*.png binary
+*.ico binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.woff binary
+*.woff2 binary

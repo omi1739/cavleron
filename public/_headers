@@ -1,0 +1,21 @@
+# Security headers for static hosts that support the _headers format
+# (Cloudflare Pages, Netlify, etc.). Adjust if your host uses another mechanism.
+#
+# Note on CSP: Next.js static export hydrates pages with inline scripts, so
+# 'unsafe-inline' is required for script-src unless you add hashes at build time.
+# No third-party scripts are loaded in Release 1.
+
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(self), microphone=(), geolocation=(), payment=(), usb=()
+  Cross-Origin-Opener-Policy: same-origin
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
+
+/sw.js
+  Cache-Control: no-cache
+  Service-Worker-Allowed: /
+
+/pdf.worker.min.mjs
+  Cache-Control: public, max-age=31536000, immutable

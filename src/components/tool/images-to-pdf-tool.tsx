@@ -1,0 +1,580 @@
+"use client";
+
+import { useMemo, useRef, useState } from "react";
+import { Alert, Badge, Button, IconButton, ProgressBar, Segmented } from "@/components/ui";
+import { Icon } from "@/components/icons";
+import { FileDropzone } from "@/components/tool/file-dropzone";
+import { downloadBlob } from "@/lib/download";
+import { getErrorMessage } from "@/lib/errors";
+import { IMAGE_LABEL, LIMITS, inspectImage, validateImageFile, type ImageKind } from "@/lib/files";
+import { normalizeAngle } from "@/lib/image/math";
+import { cancelPdfProcessing, createPdfFromImages } from "@/lib/pdf/client";
+import {
+  PAGE_SIZE_LABEL,
+  type ImagesToPdfInput,
+  type PdfImageQuality,
+  type PdfOrientationOption,
+  type PdfPageSizeOption,
+} from "@/lib/pdf/types";
+import { formatBytes } from "@/lib/format";
+import { useObjectUrl } from "@/lib/hooks/use-object-url";
+
+const ACCEPT = "image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp";
+
+type MarginChoice = "none" | "small" | "medium" | "large";
+
+const MARGIN_MM: Record<MarginChoice, number> = { none: 0, small: 8, medium: 14, large: 20 };
+
+const QUALITY_HINT: Record<PdfImageQuality, string> = {
+  original:
+    "Keeps JPG and PNG images as they are (no re-compression). WebP images and rotated images are re-saved so they embed correctly. Best quality, largest file.",
+  high: "Up to 2400 px on the long edge, saved as JPG. Good for printing and for scanned pages with fine text.",
+  medium: "Up to 1600 px on the long edge, saved as JPG. A balanced choice for most assignments and forms.",
+  low: "Up to 1100 px on the long edge, saved as JPG. Smallest file — best for quick sharing, not for fine print.",
+};
+
+interface SourceItem {
+  id: string;
+  file: File;
+  kind: ImageKind;
+  name: string;
+  size: number;
+  width: number;
+  height: number;
+  rotation: number;
+}
+
+interface ExportResult {
+  blob: Blob;
+  pageCount: number;
+  size: number;
+  signature: string;
+}
+
+let idCounter = 0;
+const nextId = () => `pdf-img-${(idCounter += 1)}-${Date.now().toString(36)}`;
+
+function ImageCard({
+  item,
+  index,
+  total,
+  busy,
+  onMove,
+  onRotate,
+  onRemove,
+}: {
+  item: SourceItem;
+  index: number;
+  total: number;
+  busy: boolean;
+  onMove: (direction: -1 | 1) => void;
+  onRotate: (delta: number) => void;
+  onRemove: () => void;
+}) {
+  const url = useObjectUrl(item.file);
+  const swapped = item.rotation % 180 !== 0;
+
+  return (
+    <article className="rounded-2xl border border-line bg-card p-3 shadow-card">
+      <div className="relative flex h-36 items-center justify-center overflow-hidden rounded-xl border border-line bg-paper-deep/50 p-2">
+        {url && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={url}
+            alt={`Page ${index + 1}: ${item.name}`}
+            className="max-h-28 max-w-full rounded object-contain shadow-sm"
+            style={{ transform: `rotate(${item.rotation}deg)` }}
+          />
+        )}
+        <span className="absolute left-2 top-2 rounded-md bg-ink/85 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-white">
+          {index + 1}
+        </span>
+        {item.rotation !== 0 && (
+          <span className="absolute right-2 top-2 rounded-md bg-card/95 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-ink-soft shadow-sm">
+            {item.rotation}°
+          </span>
+        )}
+      </div>
+
+      <p className="mt-2 truncate text-xs font-bold text-ink" title={item.name}>
+        {item.name}
+      </p>
+      <p className="mt-0.5 text-[11px] text-ink-faint">
+        {item.width} × {item.height} px · {IMAGE_LABEL[item.kind]} · {formatBytes(item.size)}
+        {swapped ? " · rotated" : ""}
+      </p>
+
+      <div className="mt-2.5 flex items-center justify-between gap-1">
+        <div className="flex items-center gap-1">
+          <IconButton
+            icon="arrowUp"
+            label={`Move page ${index + 1} earlier`}
+            variant="secondary"
+            size="xs"
+            onClick={() => onMove(-1)}
+            disabled={busy || index === 0}
+          />
+          <IconButton
+            icon="arrowDown"
+            label={`Move page ${index + 1} later`}
+            variant="secondary"
+            size="xs"
+            onClick={() => onMove(1)}
+            disabled={busy || index === total - 1}
+          />
+        </div>
+        <div className="flex items-center gap-1">
+          <IconButton
+            icon="rotateLeft"
+            label={`Rotate page ${index + 1} left`}
+            variant="secondary"
+            size="xs"
+            onClick={() => onRotate(-90)}
+            disabled={busy}
+          />
+          <IconButton
+            icon="rotateRight"
+            label={`Rotate page ${index + 1} right`}
+            variant="secondary"
+            size="xs"
+            onClick={() => onRotate(90)}
+            disabled={busy}
+          />
+          <IconButton
+            icon="trash"
+            label={`Remove page ${index + 1}`}
+            variant="ghost"
+            size="xs"
+            onClick={onRemove}
+            disabled={busy}
+          />
+        </div>
+      </div>
+    </article>
+  );
+}
+
+export function ImagesToPdfTool() {
+  const [items, setItems] = useState<SourceItem[]>([]);
+  const [issues, setIssues] = useState<string[]>([]);
+  const [adding, setAdding] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [pageSize, setPageSize] = useState<PdfPageSizeOption>("a4");
+  const [orientation, setOrientation] = useState<PdfOrientationOption>("auto");
+  const [margin, setMargin] = useState<MarginChoice>("small");
+  const [quality, setQuality] = useState<PdfImageQuality>("high");
+
+  const [running, setRunning] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [progressLabel, setProgressLabel] = useState("");
+  const [result, setResult] = useState<ExportResult | null>(null);
+  const cancelRef = useRef(false);
+
+  const signature = useMemo(
+    () =>
+      JSON.stringify({
+        pageSize,
+        orientation,
+        margin,
+        quality,
+        items: items.map((item) => `${item.id}:${item.rotation}`),
+      }),
+    [pageSize, orientation, margin, quality, items],
+  );
+
+  const resultOutdated = result !== null && result.signature !== signature;
+
+  const addFiles = async (files: File[]) => {
+    if (files.length === 0) return;
+    setAdding(true);
+    setIssues([]);
+    const newIssues: string[] = [];
+    const room = LIMITS.MAX_IMAGES_TO_PDF - items.length;
+    let accepted = files;
+    if (files.length > room) {
+      newIssues.push(
+        `A PDF can hold up to ${LIMITS.MAX_IMAGES_TO_PDF} images. ${Math.max(room, 0)} of ${files.length} selected files were added.`,
+      );
+      accepted = files.slice(0, Math.max(room, 0));
+    }
+
+    for (const file of accepted) {
+      try {
+        const validated = await validateImageFile(file);
+        const info = await inspectImage(file, validated.kind);
+        setItems((current) => [
+          ...current,
+          {
+            id: nextId(),
+            file,
+            kind: validated.kind,
+            name: file.name,
+            size: file.size,
+            width: info.width,
+            height: info.height,
+            rotation: 0,
+          },
+        ]);
+      } catch (err) {
+        newIssues.push(getErrorMessage(err, `“${file.name}” could not be added.`));
+      }
+    }
+
+    if (newIssues.length > 0) setIssues(newIssues);
+    setAdding(false);
+  };
+
+  const moveItem = (index: number, direction: -1 | 1) => {
+    setItems((current) => {
+      const target = index + direction;
+      if (target < 0 || target >= current.length) return current;
+      const next = [...current];
+      [next[index], next[target]] = [next[target], next[index]];
+      return next;
+    });
+  };
+
+  const rotateItem = (id: string, delta: number) => {
+    setItems((current) =>
+      current.map((item) => (item.id === id ? { ...item, rotation: normalizeAngle(item.rotation + delta) } : item)),
+    );
+  };
+
+  const removeItem = (id: string) => {
+    setItems((current) => current.filter((item) => item.id !== id));
+  };
+
+  const resetRotations = () => {
+    setItems((current) => current.map((item) => ({ ...item, rotation: 0 })));
+  };
+
+  const clearAll = () => {
+    cancelRef.current = true;
+    cancelPdfProcessing();
+    setRunning(false);
+    setItems([]);
+    setIssues([]);
+    setResult(null);
+    setError(null);
+  };
+
+  const handleCreate = async () => {
+    if (items.length === 0 || running) return;
+    setError(null);
+    setResult(null);
+    cancelRef.current = false;
+    setRunning(true);
+    setProgress(0);
+    setProgressLabel("Reading images…");
+    const signatureAtStart = signature;
+
+    try {
+      const inputs: ImagesToPdfInput[] = [];
+      for (let index = 0; index < items.length; index += 1) {
+        if (cancelRef.current) return;
+        const item = items[index];
+        setProgressLabel(`Reading image ${index + 1} of ${items.length}…`);
+        setProgress(Math.round(((index + 1) / items.length) * 8));
+        const bytes = await item.file.arrayBuffer();
+        if (cancelRef.current) return;
+        inputs.push({
+          id: item.id,
+          bytes,
+          kind: item.kind,
+          width: item.width,
+          height: item.height,
+          rotation: item.rotation,
+        });
+      }
+
+      const exported = await createPdfFromImages(
+        inputs,
+        { pageSize, orientation, marginMm: MARGIN_MM[margin], quality },
+        ({ value, label }) => {
+          setProgress(value);
+          if (label) setProgressLabel(label);
+        },
+      );
+      if (cancelRef.current) return;
+      setResult({
+        blob: exported.blob,
+        pageCount: exported.pageCount,
+        size: exported.size,
+        signature: signatureAtStart,
+      });
+    } catch (err) {
+      const cancelled = err instanceof Error && (err as { code?: string }).code === "cancelled";
+      if (!cancelled && !cancelRef.current) {
+        setError(getErrorMessage(err, "The PDF could not be created. Try fewer images or a lower quality setting."));
+      }
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const handleCancel = () => {
+    cancelRef.current = true;
+    cancelPdfProcessing();
+    setRunning(false);
+  };
+
+  const handleDownload = () => {
+    if (!result) return;
+    downloadBlob(result.blob, items.length === 1 ? "image-to-pdf.pdf" : "images-to-pdf.pdf");
+  };
+
+  return (
+    <div className="space-y-4">
+      {error && (
+        <Alert tone="error" title="Could not create the PDF">
+          {error}
+        </Alert>
+      )}
+
+      {issues.length > 0 && (
+        <Alert
+          tone="warning"
+          title="Some files were not added"
+          action={
+            <button
+              type="button"
+              onClick={() => setIssues([])}
+              className="text-xs font-semibold underline underline-offset-2"
+            >
+              Dismiss
+            </button>
+          }
+        >
+          <ul className="list-disc space-y-1 pl-4">
+            {issues.map((issue) => (
+              <li key={issue}>{issue}</li>
+            ))}
+          </ul>
+        </Alert>
+      )}
+
+      {items.length === 0 ? (
+        <div className="rounded-3xl border border-line bg-card p-4 shadow-card sm:p-6">
+          <FileDropzone
+            accept={ACCEPT}
+            multiple
+            onFiles={(files) => void addFiles(files)}
+            title={adding ? "Checking images…" : "Drop images here, or tap to choose them"}
+            hint="JPG, PNG or WebP · up to 50 MB each · up to 50 images in one PDF"
+            icon="imageToPdf"
+            disabled={adding}
+          />
+          <ul className="mt-4 grid gap-2 text-sm text-ink-soft sm:grid-cols-3">
+            <li className="flex items-center gap-2">
+              <Icon name="check" className="h-4 w-4 shrink-0 text-brand" /> Reorder, rotate or remove pages before export
+            </li>
+            <li className="flex items-center gap-2">
+              <Icon name="check" className="h-4 w-4 shrink-0 text-brand" /> A4, US Letter, A3 or each image&rsquo;s own size
+            </li>
+            <li className="flex items-center gap-2">
+              <Icon name="check" className="h-4 w-4 shrink-0 text-brand" /> Margins and image quality under your control
+            </li>
+          </ul>
+        </div>
+      ) : (
+        <div className="grid gap-5 lg:grid-cols-[320px_minmax(0,1fr)] lg:items-start">
+          {/* Settings + export */}
+          <section
+            aria-label="PDF settings"
+            className="rounded-3xl border border-line bg-card p-4 shadow-card sm:p-5 lg:sticky lg:top-20"
+          >
+            <h2 className="font-display text-xl font-semibold text-ink">PDF settings</h2>
+            <p className="mt-1 text-xs leading-relaxed text-ink-faint">
+              {items.length} image{items.length === 1 ? "" : "s"} → {items.length} page{items.length === 1 ? "" : "s"}
+            </p>
+
+            <div className="mt-4">
+              <h3 className="mb-1.5 text-[13px] font-semibold text-ink">Page size</h3>
+              <Segmented
+                ariaLabel="PDF page size"
+                size="sm"
+                value={pageSize}
+                onChange={(value) => setPageSize(value)}
+                options={[
+                  { value: "a4", label: "A4" },
+                  { value: "letter", label: "Letter" },
+                  { value: "a3", label: "A3" },
+                  { value: "original", label: "Original" },
+                ]}
+              />
+              <p className="mt-2 text-xs leading-relaxed text-ink-faint">
+                {pageSize === "original"
+                  ? "Each page matches its image at 96 DPI (plus margins). Good when images already have the right proportions."
+                  : `${PAGE_SIZE_LABEL[pageSize]} pages, with each image scaled to fit inside the margins and centred. No cropping.`}
+              </p>
+            </div>
+
+            <div className="mt-4">
+              <h3 className="mb-1.5 text-[13px] font-semibold text-ink">Orientation</h3>
+              <Segmented
+                ariaLabel="Page orientation"
+                size="sm"
+                value={orientation}
+                onChange={(value) => setOrientation(value)}
+                options={[
+                  { value: "auto", label: "Auto" },
+                  { value: "portrait", label: "Portrait" },
+                  { value: "landscape", label: "Landscape" },
+                ]}
+              />
+              <p className="mt-2 text-xs leading-relaxed text-ink-faint">
+                {orientation === "auto"
+                  ? "Each page turns to match its image: portrait for tall images, landscape for wide ones."
+                  : `Every page is ${orientation}. Images that face the other way are centred with extra space around them.`}
+              </p>
+            </div>
+
+            <div className="mt-4">
+              <h3 className="mb-1.5 text-[13px] font-semibold text-ink">Margins</h3>
+              <Segmented
+                ariaLabel="Page margins"
+                size="sm"
+                value={margin}
+                onChange={(value) => setMargin(value)}
+                options={[
+                  { value: "none", label: "None" },
+                  { value: "small", label: "Small" },
+                  { value: "medium", label: "Medium" },
+                  { value: "large", label: "Large" },
+                ]}
+              />
+              <p className="mt-2 text-xs leading-relaxed text-ink-faint">
+                {margin === "none"
+                  ? "No margins — images fill the printable area, keeping their proportions."
+                  : `${MARGIN_MM[margin]} mm of white space on every side.`}
+              </p>
+            </div>
+
+            <div className="mt-4">
+              <h3 className="mb-1.5 text-[13px] font-semibold text-ink">Image quality</h3>
+              <Segmented
+                ariaLabel="Image quality"
+                size="sm"
+                value={quality}
+                onChange={(value) => setQuality(value)}
+                options={[
+                  { value: "original", label: "Original" },
+                  { value: "high", label: "High" },
+                  { value: "medium", label: "Med" },
+                  { value: "low", label: "Low" },
+                ]}
+              />
+              <p className="mt-2 text-xs leading-relaxed text-ink-faint">{QUALITY_HINT[quality]}</p>
+              {quality !== "original" && (
+                <p className="mt-1 text-xs leading-relaxed text-accent-deep">
+                  High, Medium and Low save images as JPG, so transparent areas become white.
+                </p>
+              )}
+            </div>
+
+            <div className="mt-5 border-t border-line pt-4">
+              {running ? (
+                <div className="space-y-2.5">
+                  <ProgressBar value={progress} label={progressLabel || "Building PDF…"} />
+                  <Button variant="secondary" size="sm" icon="x" onClick={handleCancel}>
+                    Cancel
+                  </Button>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <Button
+                    className="w-full"
+                    size="lg"
+                    icon="imageToPdf"
+                    onClick={() => void handleCreate()}
+                    disabled={items.length === 0}
+                  >
+                    Create PDF ({items.length} page{items.length === 1 ? "" : "s"})
+                  </Button>
+                  <Button className="w-full" variant="ghost" icon="x" onClick={clearAll}>
+                    Clear all
+                  </Button>
+                </div>
+              )}
+            </div>
+
+            {result && (
+              <div className="animate-fade-up mt-4 rounded-2xl border border-ok/30 bg-ok-soft/40 p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="inline-flex items-center gap-2 text-sm font-bold text-ink">
+                    <span className="grid h-6 w-6 place-items-center rounded-full bg-ok-soft text-ok">
+                      <Icon name="check" className="h-3.5 w-3.5" />
+                    </span>
+                    Your PDF is ready
+                  </h3>
+                  <Badge tone="ok">PDF</Badge>
+                </div>
+                <p className="mt-2 text-xs leading-relaxed text-ink-soft">
+                  {result.pageCount} page{result.pageCount === 1 ? "" : "s"} · {formatBytes(result.size)} ·{" "}
+                  {pageSize === "original" ? "image-sized pages" : PAGE_SIZE_LABEL[pageSize]}
+                </p>
+                {resultOutdated && (
+                  <p className="mt-2 text-xs font-medium leading-relaxed text-accent-deep">
+                    The pages or settings changed after this PDF was made. Create it again to apply the changes.
+                  </p>
+                )}
+                <Button className="mt-3 w-full" icon="download" onClick={handleDownload}>
+                  Download PDF
+                </Button>
+              </div>
+            )}
+          </section>
+
+          {/* Page list */}
+          <section aria-label="Images in this PDF" className="space-y-4">
+            <FileDropzone
+              accept={ACCEPT}
+              multiple
+              compact
+              onFiles={(files) => void addFiles(files)}
+              title={adding ? "Checking images…" : "Add more images"}
+              hint={`Up to ${LIMITS.MAX_IMAGES_TO_PDF} images per PDF · JPG, PNG or WebP · 50 MB each`}
+              icon="plus"
+              disabled={adding || running}
+            />
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-bold text-ink">
+                Pages in your PDF <span className="font-medium text-ink-faint">({items.length})</span>
+              </h2>
+              <button
+                type="button"
+                onClick={resetRotations}
+                disabled={running || items.every((item) => item.rotation === 0)}
+                className="text-xs font-semibold text-brand underline decoration-brand/30 underline-offset-2 disabled:text-ink-faint disabled:no-underline"
+              >
+                Reset all rotations
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 sm:grid-cols-3 xl:grid-cols-4">
+              {items.map((item, index) => (
+                <ImageCard
+                  key={item.id}
+                  item={item}
+                  index={index}
+                  total={items.length}
+                  busy={running}
+                  onMove={(direction) => moveItem(index, direction)}
+                  onRotate={(delta) => rotateItem(item.id, delta)}
+                  onRemove={() => removeItem(item.id)}
+                />
+              ))}
+            </div>
+
+            <p className="text-xs leading-relaxed text-ink-faint">
+              Images appear in this order, one per page. Use the arrows to reorder, the circular arrows to rotate a
+              page, and the bin to remove it. Everything is processed on this device.
+            </p>
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}

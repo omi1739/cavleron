@@ -1,0 +1,26 @@
+export const siteConfig = {
+  name: "Student Toolkit",
+  tagline: "Free document, PDF & student productivity tools",
+  description:
+    "Free browser-based tools for students: resize photos and signatures, compress images, convert formats, merge PDFs and create documents. No account, no watermark, no upload.",
+  url: (process.env.NEXT_PUBLIC_SITE_URL || "https://student-toolkit.pages.dev").replace(/\/+$/, ""),
+  contactEmail: process.env.NEXT_PUBLIC_CONTACT_EMAIL || "hello@studenttoolkit.example",
+  locale: "en_US",
+  language: "en",
+} as const;
+
+export const NAV_LINKS = [
+  { href: "/#tools", label: "All tools" },
+  { href: "/about/", label: "About" },
+  { href: "/privacy/", label: "Privacy" },
+] as const;
+
+export const FOOTER_TOOL_LINKS = [
+  { href: "/photo-resizer/", label: "Photo Resizer" },
+  { href: "/signature-resizer/", label: "Signature Resizer" },
+  { href: "/image-compress/", label: "Image Compression" },
+  { href: "/image-to-pdf/", label: "Images to PDF" },
+  { href: "/pdf-merge/", label: "PDF Merge" },
+  { href: "/crop-rotate/", label: "Crop & Rotate" },
+  { href: "/image-converter/", label: "Image Converter" },
+] as const;

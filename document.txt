@@ -1,0 +1,1483 @@
+# Student Toolkit
+## Master Project Requirements & Technical Specification
+
+**Document Version:** 3.0  
+**Date:** 30 December 2026  
+**Project Type:** Free, Browser-Based Web Application  
+**Primary Audience:** Students, university applicants and general document users in Bangladesh  
+**Business Model:** Advertising-supported, free-to-use platform  
+**Working Project Name:** Student Toolkit
+
+---
+
+# 1. Project Overview
+
+Student Toolkit is a free, mobile-first web application that provides document processing, image editing, PDF management, document scanning, student productivity and graphic design tools.
+
+The primary purpose is to make common student and document-related tasks easier without requiring users to install desktop software, create accounts, purchase subscriptions or upload private documents to a server.
+
+The platform will initially target students and applicants in Bangladesh, but its tools should be useful to international users as well.
+
+The application will use browser-based processing wherever technically possible. User documents, photographs, signatures and logos should remain on the user's device.
+
+The project will gradually introduce new tools and capabilities through independent releases.
+
+## 1.1 Core Principles
+
+1. Free access to all essential tools.
+2. No mandatory registration or login.
+3. No paid subscription or premium restrictions.
+4. No forced watermark on exported documents.
+5. No unnecessary file uploads to external servers.
+6. Mobile-first and responsive interface.
+7. Support for Bangla and English.
+8. Fast processing on low- and mid-range devices.
+9. Privacy-conscious advertising.
+10. Clear error messages and reliable downloads.
+11. Simple, professional and intuitive UI.
+12. Gradual development rather than implementing everything simultaneously.
+
+## 1.2 Product Positioning
+
+**Proposed tagline:**
+
+"Free Document, PDF & Student Productivity Tools — No Account, No Watermark, No Upload."
+
+The privacy statement must only be used after verifying that third-party advertising, analytics and other integrations do not undermine the stated privacy guarantees.
+
+---
+
+# 2. Target Users
+
+### Primary users
+
+- University students.
+- College students.
+- School students.
+- University admission applicants.
+- Job applicants.
+- Students preparing assignments and laboratory reports.
+- University club members.
+- Teachers and academic staff.
+
+### Secondary users
+
+- Freelancers.
+- Office workers.
+- Small business owners.
+- People who frequently scan and manage documents.
+- Anyone who needs basic PDF or image editing tools.
+
+---
+
+# 3. Complete Feature Scope
+
+All features below belong to the long-term product scope. Their implementation will be divided into separate releases.
+
+# 4. Category A — Image and Photo Tools
+
+## 4.1 Photo Resizer
+
+Users should be able to resize photographs according to specific requirements.
+
+Requirements:
+
+- JPG, JPEG, PNG and WebP support.
+- Custom width and height.
+- Maintain or disable aspect ratio.
+- Crop and rotate.
+- Resize by percentage.
+- Preset dimensions.
+- Image preview.
+- Download processed image.
+- Batch resizing in a future update.
+
+## 4.2 Passport-Size Photo Maker
+
+Requirements:
+
+- Common passport and application photo presets.
+- Custom dimensions.
+- Background whitening.
+- Crop and positioning.
+- Preview before export.
+- Image compression.
+- Multiple output formats.
+- Clearly display each preset's source and last-checked date.
+
+Do not claim that a preset satisfies an official application requirement unless it has been verified against the relevant authority's published specifications.
+
+## 4.3 Signature Resizer and Cleaner
+
+Requirements:
+
+- Upload JPG and PNG signatures.
+- Remove or reduce paper background.
+- Convert background to white or transparent where possible.
+- Adjust contrast and brightness.
+- Crop unnecessary areas.
+- Resize to custom dimensions.
+- Compress to a target file size.
+- Preview the result.
+
+## 4.4 Image Compression
+
+Requirements:
+
+- Compress JPG, PNG and WebP images.
+- Custom target size in KB or MB.
+- Quality adjustment.
+- Before-and-after preview.
+- Final file size display.
+- Batch compression.
+- Warn users when the target size cannot be achieved without significant quality loss.
+
+## 4.5 Image Editor
+
+Requirements:
+
+- Crop.
+- Rotate.
+- Flip.
+- Brightness adjustment.
+- Contrast adjustment.
+- Saturation adjustment.
+- Basic sharpening.
+- Background whitening.
+- Format conversion.
+- Image resolution information.
+
+## 4.6 Image Format Converter
+
+Supported conversions:
+
+- JPG to PNG.
+- PNG to JPG.
+- JPG to WebP.
+- PNG to WebP.
+- WebP to JPG.
+- WebP to PNG.
+
+Transparency must be handled explicitly when converting formats that do not support transparency.
+
+## 4.7 Additional Image Utilities
+
+- Image to PDF.
+- Multiple images to PDF.
+- Image resolution checker.
+- Image metadata viewer.
+- Photo background cleaner.
+- Digital signature creator.
+- Handwritten signature cleaner.
+- Batch image resizing.
+- Image rotation and orientation correction.
+
+---
+
+# 5. Category B — Document Scanner
+
+This is one of the platform's major features and should provide an experience comparable to popular mobile document scanning applications.
+
+## 5.1 Camera Scanning
+
+Requirements:
+
+- Access the device camera after user permission.
+- Capture document photographs.
+- Support front and rear cameras where available.
+- Camera switching.
+- Flashlight control where supported.
+- Manual capture.
+- Gallery image import.
+- Camera permission error handling.
+
+## 5.2 Automatic Document Detection
+
+Requirements:
+
+- Detect document boundaries.
+- Identify four document corners.
+- Automatically crop the document.
+- Correct perspective distortion.
+- Straighten tilted documents.
+- Provide manual corner adjustment when automatic detection fails.
+
+## 5.3 Document Enhancement
+
+Available filters:
+
+- Original.
+- Auto-enhance.
+- Color.
+- Grayscale.
+- Black and white.
+- High contrast.
+- Document cleanup.
+
+Additional capabilities:
+
+- Brightness adjustment.
+- Contrast adjustment.
+- Shadow reduction.
+- Background cleanup.
+- Sharpening.
+
+## 5.4 Multi-Page Scanning
+
+Requirements:
+
+- Scan multiple pages in one session.
+- Display page thumbnails.
+- Reorder pages.
+- Rotate individual pages.
+- Delete unwanted pages.
+- Retake individual pages.
+- Preview the complete document.
+
+## 5.5 PDF Export
+
+Users should have the following export options:
+
+- Single-page PDF.
+- Multi-page PDF.
+- Individual page images.
+- JPG export.
+- PNG export.
+
+Additional settings:
+
+- A4, A3, Letter and original dimensions.
+- Portrait and landscape.
+- Custom margins.
+- Image quality.
+- PDF preview.
+- Download without watermark.
+
+## 5.6 ID Card Scanning
+
+Requirements:
+
+- Capture front and back separately.
+- Place both sides on one PDF page.
+- Export both sides as separate pages.
+- Support manual positioning.
+- Allow custom paper size.
+
+## 5.7 Book and Receipt Scanning
+
+Future capabilities:
+
+- Book-page perspective correction.
+- Receipt scanning.
+- Document edge detection.
+- Shadow reduction.
+- Batch scanning.
+
+## 5.8 Scanner Quality Requirements
+
+- Test automatic edge detection on at least 100 real document photographs.
+- Record how many photographs require manual correction.
+- Avoid excessive memory usage.
+- Allow users to cancel processing.
+- Handle blurry and poorly lit photographs gracefully.
+- Never silently export a badly cropped document.
+
+---
+
+# 6. Category C — PDF Tools
+
+## 6.1 PDF Merge
+
+- Combine multiple PDF documents.
+- Add images to the document.
+- Reorder pages.
+- Rotate pages.
+- Remove pages.
+- Preview before exporting.
+
+## 6.2 PDF Split
+
+- Extract selected pages.
+- Split into individual PDFs.
+- Split by page ranges.
+- Download multiple output files.
+
+## 6.3 PDF Compression
+
+- Compress PDFs toward a selected target size.
+- Display the final file size.
+- Provide compression quality options.
+- Preserve selectable text whenever possible.
+- Warn users when compression requires rasterizing pages.
+- Preserve document readability.
+
+## 6.4 PDF to Image
+
+- Convert PDF pages into JPG.
+- Convert PDF pages into PNG.
+- Select individual pages.
+- Choose output resolution.
+- Batch export.
+
+## 6.5 PDF Page Management
+
+- Rotate pages.
+- Delete pages.
+- Reorder pages.
+- Add blank pages.
+- Duplicate pages.
+- Extract pages.
+- Change page orientation.
+
+## 6.6 PDF Annotation and Editing
+
+Future capabilities:
+
+- Add text.
+- Highlight text.
+- Draw shapes.
+- Add handwritten annotations.
+- Add page numbers.
+- Add custom text watermarks.
+- Add images and signatures.
+
+## 6.7 PDF Protection
+
+- Password-protect PDFs.
+- Support authorized PDF decryption and removal of restrictions where permitted.
+- Clearly explain when an existing password is required.
+- Never attempt to bypass encryption or access controls without authorization.
+
+Use a PDF library with verified encryption capabilities. Do not assume that pdf-lib alone provides every required PDF security operation.
+
+---
+
+# 7. Category D — Student Productivity Tools
+
+## 7.1 Academic Document Generators
+
+- University assignment cover page maker.
+- Laboratory report cover page maker.
+- Project report cover page maker.
+- Thesis and report cover templates.
+- Custom academic document layouts.
+
+Cover page customization:
+
+- University name.
+- Department.
+- Course code.
+- Course title.
+- Assignment title.
+- Student name.
+- Student ID.
+- Section.
+- Teacher name.
+- Submission date.
+- University or club logo upload.
+
+## 7.2 Cover Page Designer
+
+Requirements:
+
+- Template selection.
+- Custom fonts.
+- Bangla and English support.
+- Font size adjustment.
+- Colour customization.
+- Borders.
+- Logo upload.
+- Logo resizing and positioning.
+- Element alignment.
+- Layout customization.
+- A4 PDF export.
+- PNG export.
+
+## 7.3 Local Design Storage
+
+- Save designs on the device.
+- Reopen saved designs.
+- Edit previously saved designs.
+- Export designs as backup files.
+- Import previously exported designs.
+- No mandatory cloud storage.
+
+## 7.4 Academic Calculators
+
+- CGPA calculator.
+- GPA calculator.
+- Percentage calculator.
+- Grade calculator.
+- Attendance percentage calculator.
+- Credit-hour calculator.
+- Tuition fee calculator.
+- Exam marks calculator.
+
+## 7.5 Academic Planning
+
+- Class routine maker.
+- Weekly study timetable.
+- Exam countdown.
+- Assignment deadline tracker.
+- Study session planner.
+- Personal task checklist.
+
+Where reminders are supported, clearly explain browser notification permissions and limitations.
+
+## 7.6 Writing Utilities
+
+- Word counter.
+- Character counter.
+- Sentence counter.
+- Paragraph counter.
+- Text case converter.
+- Text to PDF.
+- Text to image.
+- Citation and reference formatter.
+
+Citation formatting should clearly identify supported styles and allow users to review generated references.
+
+---
+
+# 8. Category E — Poster and Graphic Designer
+
+## 8.1 Poster Templates
+
+Templates for:
+
+- University seminars.
+- Club events.
+- Workshops.
+- Programming contests.
+- Hackathons.
+- Academic competitions.
+- Cultural events.
+- Social media announcements.
+
+## 8.2 Design Editor
+
+- Add text.
+- Add images.
+- Add logos.
+- Add shapes.
+- Add QR codes.
+- Move and resize elements.
+- Rotate elements.
+- Change colours.
+- Change fonts.
+- Change text alignment.
+- Layer management.
+- Snapping.
+- Alignment guides.
+- Undo and redo.
+- Duplicate elements.
+- Delete elements.
+
+## 8.3 Export Options
+
+- A4.
+- A3.
+- Custom print dimensions.
+- Social media dimensions.
+- PNG.
+- JPG.
+- PDF.
+
+Use licensed fonts, graphics and templates. Do not bundle university logos without permission.
+
+---
+
+# 9. Category F — Additional Utilities
+
+These are future additions and should not delay the core releases.
+
+- QR code generator.
+- Barcode generator.
+- Digital signature creator.
+- Handwritten signature cleaner.
+- ID card front/back to PDF.
+- Blank PDF page detector.
+- PDF page size checker.
+- PDF metadata viewer.
+- Image metadata viewer.
+- Image to text through OCR.
+- Text extraction from PDF.
+- Bangla OCR.
+- English OCR.
+- Document text recognition.
+- Simple document cleanup tools.
+
+## 9.1 OCR Requirements
+
+- Recognize Bangla and English.
+- Allow image import.
+- Allow scanned document import.
+- Display extracted text.
+- Allow text correction.
+- Export extracted text.
+- Support local processing where practical.
+
+OCR models should be loaded only when required because of their download size and memory requirements.
+
+OCR accuracy must not be guaranteed. Users must be able to review and correct extracted text.
+
+---
+
+# 10. Technical Architecture
+
+## 10.1 Main Technology Stack
+
+| Area | Technology |
+|---|---|
+| Framework | Next.js |
+| Language | TypeScript |
+| Styling | Tailwind CSS |
+| PDF creation | pdf-lib |
+| PDF rendering | PDF.js |
+| Image processing | Canvas API |
+| Document detection | OpenCV.js |
+| Graphic editor | Konva |
+| Background processing | Web Workers |
+| Local storage | IndexedDB |
+| OCR | Tesseract.js or another suitable local OCR engine |
+| Hosting | Static hosting platform |
+| Version control | Git and GitHub |
+
+## 10.2 Application Architecture
+
+The initial application should use a static architecture.
+
+No backend should be required for the core browser-processing tools.
+
+Suggested structure:
+
+- Tool-specific pages.
+- Reusable processing components.
+- Independent processing modules.
+- Shared validation utilities.
+- Worker-based heavy processing.
+- Common export utilities.
+- Local storage management.
+- Centralized error handling.
+
+Each tool should be independently maintainable.
+
+## 10.3 Processing Architecture
+
+Heavy processing must not block the main browser interface.
+
+Use Web Workers for:
+
+- Image compression.
+- Large image resizing.
+- PDF processing where supported.
+- Document image enhancement.
+- OCR.
+- Other CPU-intensive tasks.
+
+Requirements:
+
+- Processing progress.
+- Cancel operation.
+- Memory management.
+- Error recovery.
+- Controlled concurrency.
+
+## 10.4 Loading Strategy
+
+Do not load every library on the homepage.
+
+Examples:
+
+- OpenCV.js loads only when the scanner opens.
+- OCR loads only when OCR is requested.
+- Konva loads only when the poster editor opens.
+- PDF.js loads only when PDF preview or rendering is required.
+
+This reduces initial loading time.
+
+---
+
+# 11. Security, Privacy and Risk Management
+
+Security and privacy are critical because users may process sensitive documents such as signatures, identification cards, admission documents and academic records.
+
+The project must follow a privacy-by-design approach.
+
+## 11.1 Risk 1: Sensitive Files Exposed to Third Parties
+
+**Problem:**
+
+Advertising scripts, analytics tools, browser extensions or compromised third-party scripts may access information available to the page.
+
+**Possible consequences:**
+
+- Exposure of document contents.
+- Exposure of signatures and identification information.
+- Loss of user trust.
+- Privacy violations.
+
+**Solutions:**
+
+1. Process files locally.
+2. Never upload documents to an advertising service.
+3. Avoid third-party file-processing APIs.
+4. Minimize third-party JavaScript.
+5. Use a restrictive Content Security Policy.
+6. Audit all third-party scripts.
+7. Avoid placing advertisements inside document-processing interfaces.
+8. Test network requests with advertising enabled.
+9. Never log document contents, filenames or personal information.
+
+**Important:** Browser-based processing alone does not guarantee complete privacy. Third-party scripts execute in the same page environment and may have access to information exposed to them.
+
+The advertising implementation must be reviewed before claiming that files never leave the device.
+
+## 11.2 Risk 2: Malicious or Corrupted Files
+
+**Problem:**
+
+Users may upload malformed, oversized or malicious files.
+
+**Possible consequences:**
+
+- Browser crashes.
+- Memory exhaustion.
+- Unexpected processing behaviour.
+- Vulnerabilities in PDF or image parsing libraries.
+
+**Solutions:**
+
+- Validate actual file contents rather than trusting extensions.
+- Check MIME types and file signatures.
+- Set reasonable file-size limits.
+- Limit image dimensions and total pixel count.
+- Catch parsing errors.
+- Use maintained processing libraries.
+- Keep dependencies updated.
+- Run processing in isolated workers where possible.
+- Never execute uploaded file contents as code.
+- Display understandable error messages.
+
+## 11.3 Risk 3: Cross-Site Scripting (XSS)
+
+**Problem:**
+
+Malicious text, imported designs, template content or third-party dependencies may introduce executable scripts.
+
+**Possible consequences:**
+
+- Data theft.
+- Unauthorized actions.
+- Page manipulation.
+- Malicious redirects.
+
+**Solutions:**
+
+- Avoid unsafe HTML rendering.
+- Sanitize user-provided HTML where rendering is necessary.
+- Do not use eval or dynamically execute imported content.
+- Use strict Content Security Policy rules.
+- Keep dependencies updated.
+- Review imported design files before rendering.
+- Avoid trusting data received from external sources.
+
+## 11.4 Risk 4: Malicious Imported Design Files
+
+**Problem:**
+
+Users may import specially crafted design backup files.
+
+**Possible consequences:**
+
+- Unexpected application behaviour.
+- Memory exhaustion.
+- Malicious URLs.
+- Exploitation of insecure rendering.
+
+**Solutions:**
+
+- Define a strict JSON schema.
+- Validate every imported property.
+- Set maximum file size.
+- Limit element counts.
+- Reject unexpected properties.
+- Sanitize text and URLs.
+- Never interpret imported data as executable code.
+- Validate image sources and file formats.
+
+## 11.5 Risk 5: IndexedDB Data Exposure
+
+**Problem:**
+
+Saved designs and temporary processing data may remain in browser storage.
+
+**Possible consequences:**
+
+- Other users of a shared device may see saved designs.
+- Sensitive information may remain after the user believes it has been deleted.
+- Storage exhaustion.
+
+**Solutions:**
+
+- Store only necessary information.
+- Avoid storing sensitive documents by default.
+- Provide a clear delete option.
+- Provide a clear storage cleanup option.
+- Handle storage quota errors.
+- Explain that local browser storage is not encrypted by the application.
+- Avoid storing passwords or sensitive identity information.
+
+## 11.6 Risk 6: PDF Compression and Corruption
+
+**Problem:**
+
+PDF compression may reduce quality or destroy selectable text.
+
+**Possible consequences:**
+
+- Unreadable documents.
+- Lost text.
+- Missing images.
+- Incorrect page layout.
+- Corrupted output.
+
+**Solutions:**
+
+- Preserve original files.
+- Preview the result before downloading.
+- Clearly identify rasterized output.
+- Offer quality options.
+- Validate exported PDFs.
+- Test with real-world documents.
+- Warn users when the requested size cannot be achieved safely.
+
+## 11.7 Risk 7: Camera and Microphone Permissions
+
+**Problem:**
+
+The scanner requires camera access.
+
+**Possible consequences:**
+
+- Users may accidentally grant unnecessary permissions.
+- Camera streams may remain active.
+- Users may misunderstand why permissions are requested.
+
+**Solutions:**
+
+- Request camera permission only when scanning starts.
+- Do not request microphone permission.
+- Stop camera streams when scanning finishes or is cancelled.
+- Display clear permission explanations.
+- Provide gallery upload as an alternative.
+- Never capture photographs without explicit user action.
+
+## 11.8 Risk 8: Malicious QR Codes and External Links
+
+**Problem:**
+
+Users may create QR codes containing dangerous links or misleading information.
+
+**Solutions:**
+
+- Show the encoded content before generating.
+- Validate URL formats.
+- Do not automatically open generated links.
+- Warn users about suspicious URL schemes.
+- Never automatically execute QR contents.
+
+## 11.9 Risk 9: Advertisement Security and Privacy
+
+**Problem:**
+
+Advertising providers may introduce third-party scripts, tracking and external requests.
+
+**Solutions:**
+
+- Use reputable advertising providers.
+- Review advertising provider policies.
+- Implement an appropriate cookie and privacy notice.
+- Configure consent requirements where applicable.
+- Avoid advertisements near download and processing controls.
+- Monitor network activity.
+- Avoid collecting unnecessary analytics data.
+- Do not send file contents or personal document information to analytics services.
+- Provide a clear privacy policy.
+
+## 11.10 Risk 10: Dependency and Supply-Chain Attacks
+
+**Problem:**
+
+Third-party packages may become compromised or introduce vulnerabilities.
+
+**Solutions:**
+
+- Use maintained packages.
+- Review package updates.
+- Commit and maintain lockfiles.
+- Run dependency vulnerability audits.
+- Remove unused packages.
+- Review dependencies before major upgrades.
+- Avoid installing unnecessary packages from unknown sources.
+
+## 11.11 Risk 11: Denial of Service Through Resource Exhaustion
+
+**Problem:**
+
+Extremely large files or repeated processing tasks may consume excessive browser memory and CPU.
+
+**Solutions:**
+
+- File-size limits.
+- Pixel-count limits.
+- Processing cancellation.
+- Controlled concurrency.
+- Web Workers.
+- Memory cleanup.
+- Clear unsupported-file messages.
+- Avoid processing unlimited files simultaneously.
+
+## 11.12 Risk 12: Unauthorized Logo and Template Usage
+
+**Problem:**
+
+University logos, fonts, illustrations and templates may be protected by intellectual property rights.
+
+**Solutions:**
+
+- Use original templates.
+- Use properly licensed fonts and graphics.
+- Do not bundle official university logos without permission.
+- Allow users to upload their own logos.
+- Maintain an asset licence record.
+- Respect removal requests and intellectual property rights.
+
+## 11.13 Risk 13: Browser Compatibility
+
+**Problem:**
+
+Camera access, canvas rendering, PDF processing and local storage may behave differently across browsers.
+
+**Solutions:**
+
+- Test Chrome, Firefox, Safari and Edge.
+- Provide fallback options.
+- Feature-detect browser APIs.
+- Handle unsupported features.
+- Test both mobile and desktop.
+- Avoid relying on browser-specific behaviour without fallbacks.
+
+## 11.14 Risk 14: Incorrect Academic Presets
+
+**Problem:**
+
+Application photo dimensions and file-size requirements may change.
+
+**Solutions:**
+
+- Record preset sources.
+- Record last-checked dates.
+- Clearly label unofficial presets.
+- Verify requirements against official sources.
+- Allow custom dimensions.
+- Never imply official approval without evidence.
+
+## 11.15 Risk 15: Privacy and Legal Compliance
+
+**Problem:**
+
+Advertising, cookies, data collection and intellectual property may create legal obligations.
+
+**Solutions:**
+
+- Publish a privacy policy.
+- Publish terms of use.
+- Publish an about page.
+- Publish contact information.
+- Explain analytics collection.
+- Explain advertising and cookies.
+- Review applicable Bangladesh laws and other relevant jurisdictions.
+- Review advertising-provider requirements.
+- Avoid collecting unnecessary personal data.
+
+---
+
+# 12. Security Implementation Checklist
+
+Before every major release:
+
+- [ ] Validate uploaded file types.
+- [ ] Validate file sizes and dimensions.
+- [ ] Test malformed files.
+- [ ] Review dependency vulnerabilities.
+- [ ] Check Content Security Policy.
+- [ ] Test XSS-related inputs.
+- [ ] Review imported data validation.
+- [ ] Check browser storage handling.
+- [ ] Test memory-intensive operations.
+- [ ] Check that cancellation works.
+- [ ] Verify that temporary camera streams stop.
+- [ ] Inspect network requests.
+- [ ] Verify that document data is not transmitted.
+- [ ] Test with advertisements enabled.
+- [ ] Review privacy policy accuracy.
+
+---
+
+# 13. Advertising and Monetization
+
+## 13.1 Business Model
+
+The entire platform should remain free.
+
+Revenue will primarily come from advertisements.
+
+Google AdSense may be considered after the website has sufficient original content, useful functionality and policy-compliant implementation.
+
+No revenue is guaranteed.
+
+## 13.2 Advertisement Placement
+
+Possible placements:
+
+- Below the main navigation.
+- Between tool descriptions and secondary content.
+- Below the result section.
+- In non-disruptive areas of tool pages.
+
+Avoid:
+
+- Ads beside download buttons.
+- Ads that resemble functional controls.
+- Pop-ups that interrupt processing.
+- Ads that cover the scanner interface.
+- Accidental-click placements.
+- Excessive advertisements.
+
+## 13.3 Analytics
+
+Collect only anonymous usage counts needed to improve the product.
+
+Possible events:
+
+- Tool opened.
+- Processing started.
+- Processing completed.
+- Download completed.
+- Processing failed.
+
+Never include:
+
+- Document contents.
+- Uploaded image contents.
+- Personal filenames.
+- Student IDs.
+- Signatures.
+- Identification card information.
+
+Analytics must be configured so sensitive information is not accidentally included in URLs, event parameters or logs.
+
+---
+
+# 14. Performance Requirements
+
+| Area | Target |
+|---|---|
+| Initial page loading | Main content within 3 seconds on mid-range phones over 4G |
+| Responsiveness | No long-running processing on the main UI thread |
+| Image processing | Controlled memory usage |
+| PDF generation | Progress and cancellation where feasible |
+| OCR | Lazy loading |
+| Scanner | Lazy-load OpenCV.js |
+| Offline | Installable PWA |
+| Compatibility | Current major browsers |
+| Error handling | Clear messages rather than crashes |
+| Export accuracy | Match configured dimensions |
+| Language | Correct Bangla and English rendering |
+
+Additional requirements:
+
+- Responsive layout.
+- Accessible buttons.
+- Keyboard navigation where appropriate.
+- Clear loading indicators.
+- No unnecessary animations.
+- Optimized images and fonts.
+- Avoid loading unused libraries.
+
+---
+
+# 15. Offline and PWA Requirements
+
+The website should eventually support installation as a Progressive Web App.
+
+Requirements:
+
+- Web app manifest.
+- Appropriate application icons.
+- Service worker.
+- Offline access to cached application resources.
+- Local processing after initial application load.
+- Clear offline status.
+- Update notification when a new version is available.
+
+Important: Do not cache sensitive uploaded documents automatically.
+
+Offline functionality depends on browser storage availability and the device's storage policies.
+
+Advertising may not work offline, but essential document tools should continue functioning where supported.
+
+---
+
+# 16. Release and Development Roadmap
+
+All features will be implemented gradually.
+
+A release must be tested and deployed before starting the next major release.
+
+## Release 1 — Core Tools
+
+Priority: Highest.
+
+Features:
+
+1. Photo resizer.
+2. Signature resizer.
+3. Image compression.
+4. Images to PDF.
+5. PDF merge.
+6. Image crop and rotate.
+7. Image format conversion.
+
+Deliverables:
+
+- Responsive website.
+- Working processing tools.
+- File validation.
+- Download functionality.
+- Basic SEO.
+- Privacy and legal pages.
+
+## Release 2 — Advanced Document Scanner
+
+Features:
+
+1. Camera scanning.
+2. Gallery import.
+3. Automatic document edge detection.
+4. Manual corner correction.
+5. Perspective correction.
+6. Filters.
+7. Shadow reduction.
+8. Multi-page scanning.
+9. Single-page PDF.
+10. Multi-page PDF.
+11. ID card front/back scanning.
+12. Book and receipt scanning.
+
+Deliverables:
+
+- Complete scanner workflow.
+- Performance testing.
+- Camera permission handling.
+- Mobile device testing.
+
+## Release 3 — Student Productivity and Academic Tools
+
+Features:
+
+1. Assignment cover page maker.
+2. Lab report cover page maker.
+3. Project report cover page maker.
+4. Logo upload.
+5. Bangla and English support.
+6. Local design saving.
+7. Import and export design files.
+8. CGPA calculator.
+9. GPA calculator.
+10. Attendance calculator.
+11. Class routine maker.
+12. Study planner.
+13. Exam countdown.
+14. Assignment deadline tracker.
+15. Writing utilities.
+
+## Release 4 — Creative Poster Designer
+
+Features:
+
+1. Event poster templates.
+2. Seminar templates.
+3. Club event templates.
+4. Text editing.
+5. Image and logo insertion.
+6. Shape tools.
+7. QR code insertion.
+8. Layer management.
+9. Alignment guides.
+10. Undo and redo.
+11. Print exports.
+12. Social media exports.
+
+## Release 5 — Advanced PDF Management
+
+Features:
+
+1. PDF split.
+2. PDF compression improvements.
+3. PDF to JPG.
+4. PDF to PNG.
+5. Page numbering.
+6. Watermarks.
+7. Page extraction.
+8. Page duplication.
+9. PDF annotations.
+10. PDF password protection.
+11. Authorized password removal.
+12. PDF metadata viewer.
+
+## Release 6 — OCR and Advanced Utilities
+
+Features:
+
+1. Bangla OCR.
+2. English OCR.
+3. Scanned document text extraction.
+4. Image to text.
+5. Text to PDF.
+6. Text to image.
+7. QR code generator.
+8. Barcode generator.
+9. Blank page detector.
+10. PDF page size checker.
+11. Additional image and document utilities.
+
+---
+
+# 17. Testing and Quality Assurance
+
+## 17.1 Functional Testing
+
+Test every tool with:
+
+- Small files.
+- Large files.
+- Unsupported formats.
+- Corrupted files.
+- Multiple files.
+- Unusual image dimensions.
+- Different PDF page sizes.
+
+## 17.2 Mobile Testing
+
+Prioritize:
+
+- Android Chrome.
+- Android Firefox.
+- iOS Safari.
+- Low-memory devices.
+- Slow internet connections.
+- Different camera resolutions.
+
+## 17.3 Scanner Testing
+
+Use at least 100 real photographs.
+
+Evaluate:
+
+- Edge detection accuracy.
+- Perspective correction.
+- Text readability.
+- Filter quality.
+- Export correctness.
+- Memory usage.
+
+## 17.4 PDF Testing
+
+Test:
+
+- Selectable text preservation.
+- Image quality.
+- Page ordering.
+- Page dimensions.
+- Multi-page exports.
+- Corrupted file handling.
+- Password-protected document handling.
+- Bangla text rendering.
+
+## 17.5 Privacy Testing
+
+Inspect browser network requests while using the application with advertisements and analytics enabled.
+
+Verify:
+
+- No document upload.
+- No image upload.
+- No signature upload.
+- No unexpected external file transfer.
+- No sensitive information in analytics.
+- No unnecessary local data retention.
+
+---
+
+# 18. Deployment and Hosting
+
+## 18.1 Hosting Requirements
+
+The initial platform should use static hosting.
+
+Potential options:
+
+- Cloudflare Pages.
+- GitHub Pages, subject to its terms and technical suitability.
+- Other suitable static hosting providers.
+
+Hosting must permit the intended commercial advertising use.
+
+Review:
+
+- Terms of service.
+- Bandwidth limits.
+- Build limits.
+- Commercial-use permissions.
+- Custom domain support.
+- SSL/HTTPS support.
+- Advertising compatibility.
+
+## 18.2 Backend
+
+No backend is required for the initial releases.
+
+A backend should only be considered if a genuine future feature requires server-side functionality.
+
+Potential future uses include:
+
+- User accounts.
+- Cloud synchronization.
+- Shared templates.
+- Server-side processing.
+
+These are not part of the initial product scope.
+
+## 18.3 Domain
+
+Use a professional custom domain when financially practical.
+
+The domain should be short, memorable and suitable for a Bangladesh-focused student tool platform with potential international users.
+
+---
+
+# 19. SEO and User Acquisition
+
+The website should have separate, useful pages for individual tools.
+
+Potential search topics:
+
+- Passport photo resizer Bangladesh.
+- Signature resize online.
+- Image to PDF converter.
+- Compress image to 100 KB.
+- Free document scanner online.
+- Assignment cover page maker.
+- Free PDF merge tool.
+- ID card scanner to PDF.
+- Bangla OCR online.
+
+Requirements:
+
+- Unique page titles.
+- Useful descriptions.
+- Search-friendly URLs.
+- Original tool instructions.
+- Proper metadata.
+- Mobile-friendly layouts.
+- Fast loading.
+- Sitemap.
+- Robots.txt.
+- Appropriate structured data.
+
+Do not create large numbers of low-quality SEO pages just to attract search traffic.
+
+## 19.1 Initial Marketing
+
+- Share tools with university students.
+- Collect feedback from classmates.
+- Share useful tools in relevant student communities where permitted.
+- Create demonstrations.
+- Publish helpful tutorials.
+- Improve pages based on actual search demand.
+- Encourage organic sharing.
+
+Paid advertising should only be considered after the product demonstrates useful engagement and repeat visits.
+
+---
+
+# 20. Success Metrics
+
+Review performance 60 days after the initial launch.
+
+Initial targets:
+
+| Metric | Target |
+|---|---:|
+| Monthly visitors | 500 |
+| Returning visitors | 20% |
+| Started tasks ending in download | 80% |
+| Major tool crashes | As close to zero as possible |
+| Privacy incidents | Zero |
+| Unhandled processing errors | Minimize continuously |
+
+These are starting goals, not forecasts.
+
+Additional metrics:
+
+- Most-used tools.
+- Average processing completion rate.
+- Mobile versus desktop usage.
+- Returning visitor percentage.
+- Organic search traffic.
+- Advertisement revenue.
+- Hosting and domain expenses.
+
+Do not use invasive tracking to obtain these measurements.
+
+---
+
+# 21. Out of Scope for Initial Releases
+
+The following are intentionally excluded from the initial product:
+
+- User registration.
+- Login system.
+- Cloud file storage.
+- Subscription system.
+- Paid features.
+- Payment gateways.
+- Native Android application.
+- Native iOS application.
+- Team collaboration.
+- Shared cloud designs.
+- Server-side document processing.
+- Automatic document synchronization.
+
+These may be reconsidered in the future, but should not delay the initial launch.
+
+---
+
+# 22. Development Rules
+
+The following rules should guide the entire development process.
+
+1. Complete one release before beginning the next.
+2. Do not implement every feature simultaneously.
+3. Prioritize functionality over unnecessary visual complexity.
+4. Keep the UI clean, professional and responsive.
+5. Do not make the website look like a generic AI-generated template.
+6. Prefer local browser processing.
+7. Avoid unnecessary backend infrastructure.
+8. Avoid unnecessary dependencies.
+9. Optimize for low- and mid-range mobile devices.
+10. Test every tool before deployment.
+11. Never silently compromise document quality.
+12. Do not claim privacy guarantees without verification.
+13. Never add forced watermarks.
+14. Keep all essential features free.
+15. Keep advertising separate from functional controls.
+16. Maintain documentation as the project evolves.
+17. Track feature completion and known limitations.
+18. Use only authorized and properly licensed assets.
+
+---
+
+# 23. Immediate Action Plan
+
+The first development cycle should focus only on Release 1.
+
+### Step 1 — Research and Validation
+
+- Conduct a small survey among students.
+- Identify the most common photo and PDF requirements.
+- Verify application photo presets.
+- Study existing document tools.
+- Identify gaps in existing solutions.
+
+### Step 2 — Technical Prototypes
+
+- Test image compression.
+- Test PDF merge.
+- Test image-to-PDF conversion.
+- Test Bangla PDF rendering.
+- Evaluate browser memory consumption.
+- Verify file processing without network uploads.
+
+### Step 3 — Project Setup
+
+- Set up Next.js.
+- Configure TypeScript.
+- Configure Tailwind CSS.
+- Establish reusable components.
+- Configure static deployment.
+- Set up GitHub repository.
+- Establish basic SEO.
+
+### Step 4 — First Implementation
+
+Build:
+
+1. Photo resizer.
+2. Signature resizer.
+3. Image compression.
+4. Images to PDF.
+5. PDF merge.
+
+### Step 5 — Testing
+
+- Ask at least five students to test the website on their own phones.
+- Collect feedback.
+- Fix bugs.
+- Improve performance.
+- Verify exports.
+
+### Step 6 — Launch
+
+- Deploy the initial release.
+- Connect the custom domain when ready.
+- Publish privacy and legal pages.
+- Start organic promotion.
+- Monitor actual usage.
+
+---
+
+# 24. Final Product Vision
+
+Student Toolkit should eventually become a reliable, free online platform where students and general users can complete everyday document-related tasks in one place.
+
+A user should be able to:
+
+- Resize an admission photograph.
+- Clean a handwritten signature.
+- Scan an assignment using a phone camera.
+- Convert several photographs into one PDF.
+- Combine multiple PDF files.
+- Compress a document.
+- Create an assignment cover page.
+- Design a university event poster.
+- Extract text from a scanned document.
+- Organize academic work.
+
+All without requiring a paid subscription or mandatory account.
+
+The project should prioritize privacy, usability, performance and accessibility.
+
+**The long-term objective is to build a sustainable advertising-supported platform that remains genuinely useful and free for its users.**
+
+---
+
+**Document Status:** Master Project Requirements  
+**Version:** 3.0  
+**Implementation Strategy:** Incremental Releases  
+**Initial Development Priority:** Release 1 — Core Tools  
+**Future Scope:** All categories and features described in this document
+
+*End of Document.*
