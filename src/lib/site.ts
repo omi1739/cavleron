@@ -16,6 +16,8 @@ export const NAV_LINKS = [
 ] as const;
 
 export const FOOTER_TOOL_LINKS = [
+  { href: "/document-scanner/", label: "Document Scanner" },
+  { href: "/id-card-scanner/", label: "ID Card Scanner" },
   { href: "/photo-resizer/", label: "Photo Resizer" },
   { href: "/signature-resizer/", label: "Signature Resizer" },
   { href: "/image-compress/", label: "Image Compression" },

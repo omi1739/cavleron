@@ -58,11 +58,41 @@ export interface MergePdfsPayload {
   pages: MergePagePayload[];
 }
 
+/* ───────────────────────────── ID card → PDF ───────────────────────────── */
+
+export type IdCardLayout = "single" | "separate";
+
+export interface IdCardSide {
+  bytes: ArrayBuffer;
+  kind: ImageKind;
+  /** Pixel size of the embedded image (used to keep its aspect ratio). */
+  width: number;
+  height: number;
+  /** Extra clockwise rotation for this side (0, 90, 180 or 270). */
+  rotation?: number;
+}
+
+export interface IdCardPdfOptions {
+  pageSize: Exclude<PdfPageSizeOption, "original">;
+  orientation: "portrait" | "landscape";
+  marginMm: number;
+  quality: PdfImageQuality;
+  /** "single" places front and back on one page; "separate" gives each side its own page. */
+  layout: IdCardLayout;
+}
+
+export interface IdCardPdfPayload {
+  front: IdCardSide;
+  back?: IdCardSide | null;
+  options: IdCardPdfOptions;
+}
+
 /* ───────────────────────────── Worker messages ───────────────────────────── */
 
 export type PdfWorkerRequest =
   | { id: number; type: "imagesToPdf"; payload: ImagesToPdfPayload }
-  | { id: number; type: "mergePdfs"; payload: MergePdfsPayload };
+  | { id: number; type: "mergePdfs"; payload: MergePdfsPayload }
+  | { id: number; type: "idCardPdf"; payload: IdCardPdfPayload };
 
 export type PdfWorkerResponse =
   | { id: number; type: "progress"; value: number; label?: string }

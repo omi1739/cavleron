@@ -1,0 +1,554 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { Alert, Button, Field, ProgressBar, Segmented, Spinner } from "@/components/ui";
+import { Icon } from "@/components/icons";
+import { CameraCapture } from "@/components/tool/camera-capture";
+import { FileDropzone } from "@/components/tool/file-dropzone";
+import { QuadEditor } from "@/components/tool/quad-editor";
+import { downloadBlob } from "@/lib/download";
+import { getErrorMessage } from "@/lib/errors";
+import { IMAGE_LABEL, inspectImage, validateImageFile, type ImageKind } from "@/lib/files";
+import { formatBytes } from "@/lib/format";
+import { cancelPdfProcessing, createIdCardPdf } from "@/lib/pdf/client";
+import type { IdCardLayout, PdfImageQuality } from "@/lib/pdf/types";
+import { cancelScanProcessing, detectDocumentQuad, renderScanPage } from "@/lib/scanner/client";
+import type { ScanFilter } from "@/lib/scanner/enhance";
+import { insetQuad, isUsableQuad, type Quad } from "@/lib/scanner/math";
+import { SCAN_FILTER_OPTIONS } from "@/lib/scanner/types";
+
+const ACCEPT = "image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp";
+const SIDE_PREVIEW_EDGE = 800;
+const SIDE_EXPORT_EDGE = 2000;
+
+type SideKey = "front" | "back";
+
+interface SidePreview {
+  url: string;
+  width: number;
+  height: number;
+}
+
+interface SideState {
+  file: File;
+  name: string;
+  kind: ImageKind;
+  width: number;
+  height: number;
+  sourceUrl: string;
+  quad: Quad;
+  detected: boolean;
+  note: string | null;
+  filter: ScanFilter;
+  preview: SidePreview | null;
+}
+
+const SIDE_COPY: Record<SideKey, { title: string; hint: string }> = {
+  front: { title: "Front of the card", hint: "The side with the photo and name." },
+  back: { title: "Back of the card", hint: "The side with the number, dates or barcode." },
+};
+
+
+function isCancelled(error: unknown): boolean {
+  return Boolean(error && typeof error === "object" && (error as { code?: string }).code === "cancelled");
+}
+
+export function IdCardScannerTool() {
+  const [sides, setSides] = useState<Record<SideKey, SideState | null>>({ front: null, back: null });
+  const [cameraFor, setCameraFor] = useState<SideKey | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<{ side: SideKey; label: string; value: number } | null>(null);
+
+  const [layout, setLayout] = useState<IdCardLayout>("single");
+  const [pageSize, setPageSize] = useState<"a4" | "letter" | "a3">("a4");
+  const [orientation, setOrientation] = useState<"portrait" | "landscape">("portrait");
+  const [margin, setMargin] = useState(12);
+  const [quality, setQuality] = useState<PdfImageQuality>("high");
+  const [exporting, setExporting] = useState(false);
+  const [exportProgress, setExportProgress] = useState(0);
+  const [exportLabel, setExportLabel] = useState<string | undefined>(undefined);
+  const [result, setResult] = useState<{ blob: Blob; url: string; pageCount: number; size: number } | null>(null);
+
+  const urlsRef = useRef<Set<string>>(new Set());
+  const tokensRef = useRef<Record<SideKey, number>>({ front: 0, back: 0 });
+
+  const trackUrl = (url: string) => {
+    urlsRef.current.add(url);
+    return url;
+  };
+  const releaseUrl = (url: string | null | undefined) => {
+    if (!url) return;
+    urlsRef.current.delete(url);
+    URL.revokeObjectURL(url);
+  };
+
+  useEffect(
+    () => () => {
+      for (const url of urlsRef.current) URL.revokeObjectURL(url);
+      urlsRef.current.clear();
+      cancelScanProcessing();
+      cancelPdfProcessing();
+    },
+    [],
+  );
+
+  const patchSide = (key: SideKey, patch: Partial<SideState>) => {
+    setSides((current) => (current[key] ? { ...current, [key]: { ...current[key]!, ...patch } } : current));
+  };
+
+  const renderSidePreview = async (key: SideKey, side: SideState) => {
+    const token = (tokensRef.current[key] += 1);
+    try {
+      const page = await renderScanPage(
+        side.file,
+        side.kind,
+        {
+          quad: side.quad,
+          filter: side.filter,
+          maxEdge: SIDE_PREVIEW_EDGE,
+          output: { format: "jpeg", quality: 0.82 },
+        },
+      );
+      if (tokensRef.current[key] !== token) return;
+      const url = trackUrl(URL.createObjectURL(page.blob));
+      setSides((current) => {
+        const existing = current[key];
+        if (!existing || tokensRef.current[key] !== token) return current;
+        releaseUrl(existing.preview?.url);
+        return { ...current, [key]: { ...existing, preview: { url, width: page.width, height: page.height } } };
+      });
+    } catch (err) {
+      if (!isCancelled(err) && tokensRef.current[key] === token) {
+        patchSide(key, { preview: null });
+      }
+    }
+  };
+
+  const loadSide = async (key: SideKey, file: File) => {
+    setError(null);
+    setResult(null);
+    try {
+      const validated = await validateImageFile(file);
+      const info = await inspectImage(file, validated.kind);
+      const sourceUrl = trackUrl(URL.createObjectURL(file));
+      const previous = sides[key];
+      releaseUrl(previous?.sourceUrl);
+      releaseUrl(previous?.preview?.url);
+
+      const next: SideState = {
+        file,
+        name: file.name || "card",
+        kind: validated.kind,
+        width: info.width,
+        height: info.height,
+        sourceUrl,
+        quad: insetQuad(0.08),
+        detected: false,
+        note: null,
+        filter: "auto",
+        preview: null,
+      };
+      setSides((current) => ({ ...current, [key]: next }));
+      setBusy({ side: key, label: "Finding the card outline…", value: 4 });
+
+      void (async () => {
+        try {
+          const found = await detectDocumentQuad(file, validated.kind, "card", (value, label) =>
+            setBusy({ side: key, label: label ?? "Finding the card outline…", value }),
+          );
+          setSides((current) =>
+            current[key] && current[key]!.file === file
+              ? {
+                  ...current,
+                  [key]: { ...current[key]!, quad: found.quad, detected: found.detected, note: found.warning ?? null },
+                }
+              : current,
+          );
+        } catch (err) {
+          if (!isCancelled(err)) {
+            setError(getErrorMessage(err, "The card outline could not be detected. Drag the corners by hand."));
+          }
+        } finally {
+          setBusy((current) => (current?.side === key ? null : current));
+        }
+      })();
+    } catch (err) {
+      setError(getErrorMessage(err, "This photo could not be opened. Please try another image."));
+    }
+  };
+
+  const front = sides.front;
+  const back = sides.back;
+
+  useEffect(() => {
+    if (!front) return;
+    const timer = window.setTimeout(() => void renderSidePreview("front", front), 260);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [front?.file, front?.quad, front?.filter]);
+
+  useEffect(() => {
+    if (!back) return;
+    const timer = window.setTimeout(() => void renderSidePreview("back", back), 260);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [back?.file, back?.quad, back?.filter]);
+
+  const removeSide = (key: SideKey) => {
+    const side = sides[key];
+    if (side) {
+      releaseUrl(side.sourceUrl);
+      releaseUrl(side.preview?.url);
+    }
+    setSides((current) => ({ ...current, [key]: null }));
+    setResult(null);
+  };
+
+  const createPdf = async () => {
+    if (!front || exporting) return;
+    if (!isUsableQuad(front.quad) || (back && !isUsableQuad(back.quad))) {
+      setError("One of the card outlines crosses over or is too small. Fix the corners before creating the PDF.");
+      return;
+    }
+    setError(null);
+    setResult(null);
+    setExporting(true);
+    setExportProgress(0);
+    setExportLabel("Preparing the card…");
+    try {
+      const renderSide = async (side: SideState) => {
+        const page = await renderScanPage(side.file, side.kind, {
+          quad: side.quad,
+          filter: side.filter,
+          maxEdge: SIDE_EXPORT_EDGE,
+          output: { format: "jpeg", quality: 0.92 },
+        });
+        return {
+          bytes: await page.blob.arrayBuffer(),
+          kind: "jpeg" as ImageKind,
+          width: page.width,
+          height: page.height,
+        };
+      };
+      const frontInput = await renderSide(front);
+      const backInput = back ? await renderSide(back) : null;
+      const pdf = await createIdCardPdf(
+        frontInput,
+        backInput,
+        { pageSize, orientation, marginMm: margin, quality, layout },
+        (progress) => {
+          setExportProgress(progress.value);
+          if (progress.label) setExportLabel(progress.label);
+        },
+      );
+      const url = trackUrl(URL.createObjectURL(pdf.blob));
+      releaseUrl(result?.url);
+      setResult({ blob: pdf.blob, url, pageCount: pdf.pageCount, size: pdf.size });
+      setExportProgress(100);
+    } catch (err) {
+      if (!isCancelled(err)) {
+        setError(
+          getErrorMessage(err, "The ID card PDF could not be created. Try a lower image quality or a different page size."),
+        );
+      }
+    } finally {
+      setExporting(false);
+      setExportLabel(undefined);
+    }
+  };
+
+  const downloadResult = () => {
+    if (!result) return;
+    downloadBlob(result.blob, "id-card.pdf");
+  };
+
+  const renderSidePanel = (key: SideKey) => {
+    const side = sides[key];
+    const copy = SIDE_COPY[key];
+    const busyHere = busy?.side === key;
+    return (
+      <section key={key} aria-label={copy.title} className="rounded-3xl border border-line bg-card p-4 shadow-card sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h2 className="font-display text-xl font-semibold tracking-[-0.01em] text-ink">{copy.title}</h2>
+            <p className="mt-1 text-xs leading-relaxed text-ink-faint">{copy.hint}</p>
+          </div>
+          {side && (
+            <Button
+              variant="secondary"
+              size="sm"
+              icon="trash"
+              disabled={exporting}
+              onClick={() => removeSide(key)}
+            >
+              Remove
+            </Button>
+          )}
+        </div>
+
+        {!side && (
+          <div className="mt-4 space-y-3">
+            <FileDropzone
+              accept={ACCEPT}
+              compact
+              icon="idCard"
+              title={`Add a photo of the ${key}`}
+              hint="JPG, PNG or WebP · up to 50 MB"
+              onFiles={(files) => {
+                if (files[0]) void loadSide(key, files[0]);
+              }}
+            />
+            <Button variant="secondary" size="sm" icon="scan" onClick={() => setCameraFor(key)}>
+              Use the camera
+            </Button>
+          </div>
+        )}
+
+        {side && (
+          <>
+            <p className="mt-2 truncate text-xs text-ink-faint">
+              {side.name} · {side.width} × {side.height} px · {IMAGE_LABEL[side.kind]}
+            </p>
+            {busyHere && (
+              <ProgressBar className="mt-3" value={busy?.value ?? 0} label={busy?.label ?? "Working…"} />
+            )}
+            {side.note && !busyHere && (
+              <Alert tone="warning" className="mt-3">
+                {side.note}
+              </Alert>
+            )}
+            <QuadEditor
+              quad={side.quad}
+              disabled={busyHere || exporting}
+              onChange={(quad) => patchSide(key, { quad })}
+              className="mt-3"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={side.sourceUrl}
+                alt={`Photo of the ${key} of the card with the outline drawn on it`}
+                className="block h-auto max-h-[320px] w-auto max-w-full"
+              />
+            </QuadEditor>
+
+            <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label={`${copy.title} filter`}>
+              {SCAN_FILTER_OPTIONS.map((option) => {
+                const active = side.filter === option.id;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => patchSide(key, { filter: option.id })}
+                    className={
+                      active
+                        ? "rounded-lg border border-brand bg-brand px-2.5 py-1 text-xs font-semibold text-white"
+                        : "rounded-lg border border-line-strong bg-card px-2.5 py-1 text-xs font-semibold text-ink-soft hover:border-brand/40 hover:text-ink"
+                    }
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="mt-3 flex min-h-[120px] items-center justify-center rounded-xl border border-line bg-paper-deep/40 p-2">
+              {side.preview ? (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img
+                  src={side.preview.url}
+                  alt={`Corrected ${key} of the card`}
+                  className="h-auto max-h-[220px] w-auto max-w-full rounded-lg shadow-card"
+                />
+              ) : (
+                <span className="inline-flex items-center gap-2 text-xs text-ink-faint">
+                  <Spinner className="h-3.5 w-3.5" /> Rendering the preview…
+                </span>
+              )}
+            </div>
+          </>
+        )}
+      </section>
+    );
+  };
+
+  return (
+    <div className="space-y-4">
+      {error && (
+        <Alert tone="error" title="Could not finish that">
+          {error}
+        </Alert>
+      )}
+
+      {cameraFor && (
+        <CameraCapture
+          captureLabel={`Capture ${cameraFor}`}
+          busy={exporting}
+          onClose={() => setCameraFor(null)}
+          onCapture={(blob, fileName) => {
+            const key = cameraFor;
+            setCameraFor(null);
+            void loadSide(key, new File([blob], `${key}-${fileName}`, { type: "image/jpeg" }));
+          }}
+        />
+      )}
+
+      <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
+        {renderSidePanel("front")}
+        {renderSidePanel("back")}
+      </div>
+
+      <section aria-label="Export" className="rounded-3xl border border-line bg-card p-4 shadow-card sm:p-6">
+        <h2 className="font-display text-xl font-semibold tracking-[-0.01em] text-ink">Create the PDF</h2>
+        <p className="mt-1 max-w-2xl text-xs leading-relaxed text-ink-faint">
+          Both sides are placed on one page, or each side gets its own page — you choose. The PDF is built on your
+          device and carries no watermark.
+        </p>
+
+        <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <Field label="Layout">
+            <Segmented
+              ariaLabel="Card layout"
+              size="sm"
+              value={layout}
+              onChange={(value) => {
+                setLayout(value);
+                setResult(null);
+              }}
+              options={[
+                { value: "single", label: "One page" },
+                { value: "separate", label: "Two pages" },
+              ]}
+            />
+          </Field>
+
+          <Field label="Page size" htmlFor="idc-page-size">
+            <select
+              id="idc-page-size"
+              className="input-base"
+              value={pageSize}
+              onChange={(event) => {
+                setPageSize(event.target.value as "a4" | "letter" | "a3");
+                setResult(null);
+              }}
+            >
+              <option value="a4">A4</option>
+              <option value="letter">US Letter</option>
+              <option value="a3">A3</option>
+            </select>
+          </Field>
+
+          <Field label="Orientation">
+            <Segmented
+              ariaLabel="Page orientation"
+              size="sm"
+              value={orientation}
+              onChange={(value) => {
+                setOrientation(value);
+                setResult(null);
+              }}
+              options={[
+                { value: "portrait", label: "Portrait" },
+                { value: "landscape", label: "Landscape" },
+              ]}
+            />
+          </Field>
+
+          <Field label="Margin" htmlFor="idc-margin" hint="White space around the page, in millimetres.">
+            <input
+              id="idc-margin"
+              className="input-base"
+              type="number"
+              min={0}
+              max={40}
+              step={1}
+              value={margin}
+              onChange={(event) => {
+                const next = Number(event.target.value);
+                setMargin(Number.isFinite(next) ? Math.min(40, Math.max(0, next)) : 0);
+                setResult(null);
+              }}
+            />
+          </Field>
+        </div>
+
+        <div className="mt-4">
+          <Field label="Image quality">
+            <Segmented
+              ariaLabel="Image quality"
+              size="sm"
+              value={quality}
+              onChange={(value) => {
+                setQuality(value);
+                setResult(null);
+              }}
+              options={[
+                { value: "original", label: "Original" },
+                { value: "high", label: "High" },
+                { value: "medium", label: "Medium" },
+                { value: "low", label: "Low" },
+              ]}
+            />
+          </Field>
+        </div>
+
+        <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-line pt-4">
+          {exporting ? (
+            <div className="w-full max-w-md space-y-2.5">
+              <ProgressBar value={exportProgress} label={exportLabel ?? "Building the PDF…"} />
+              <Button
+                variant="secondary"
+                size="sm"
+                icon="x"
+                onClick={() => {
+                  cancelPdfProcessing();
+                  setExporting(false);
+                }}
+              >
+                Cancel
+              </Button>
+            </div>
+          ) : (
+            <>
+              <Button size="lg" icon="file" disabled={!front} onClick={() => void createPdf()}>
+                Create PDF
+              </Button>
+              {!front && <span className="text-xs text-ink-faint">Add the front of the card first.</span>}
+            </>
+          )}
+        </div>
+
+        {result && (
+          <div className="mt-5 rounded-2xl border border-ok/30 bg-ok-soft/40 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="inline-flex items-center gap-2 text-sm font-bold text-ink">
+                <span className="grid h-6 w-6 place-items-center rounded-full bg-ok-soft text-ok">
+                  <Icon name="check" className="h-3.5 w-3.5" />
+                </span>
+                Your ID card PDF is ready
+              </h3>
+              <span className="rounded-full border border-ok/20 bg-ok-soft px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-ok">
+                {result.pageCount} {result.pageCount === 1 ? "page" : "pages"} · {formatBytes(result.size)}
+              </span>
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-3">
+              <Button size="lg" icon="download" onClick={downloadResult}>
+                Download PDF
+              </Button>
+              <a
+                href={result.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-sm font-semibold text-brand underline decoration-brand/30 underline-offset-4 hover:text-brand-deep"
+              >
+                Open PDF in a new tab
+              </a>
+            </div>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
+

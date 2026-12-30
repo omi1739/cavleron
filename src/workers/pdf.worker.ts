@@ -10,6 +10,8 @@
 import { PDFDocument, degrees, type PDFPage } from "pdf-lib";
 import { IMAGE_MIME, type ImageKind } from "../lib/files";
 import type {
+  IdCardPdfPayload,
+  IdCardSide,
   ImagesToPdfPayload,
   MergePdfsPayload,
   PdfExportResult,
@@ -301,6 +303,83 @@ async function handleMergePdfs(id: number, payload: MergePdfsPayload): Promise<P
   return { buffer: toTransferable(bytes), pageCount: added, size: bytes.byteLength };
 }
 
+/* ───────────────────────────── ID card → PDF ───────────────────────────── */
+
+async function handleIdCardPdf(id: number, payload: IdCardPdfPayload): Promise<PdfExportResult> {
+  const { front, back, options } = payload;
+  if (!front) throw new Error("Add a photo of the front of the card first.");
+
+  report(id, 4, "Preparing document…");
+  const pdf = await PDFDocument.create();
+  pdf.setProducer("Student Toolkit");
+  pdf.setCreator("Student Toolkit");
+  pdf.setTitle("ID card");
+
+  const margin = Math.max(0, options.marginMm) * MM_TO_PT;
+  const [shortSide, longSide] = FIXED_PAGE_SIZES[options.pageSize];
+  const pageWidth = options.orientation === "landscape" ? longSide : shortSide;
+  const pageHeight = options.orientation === "landscape" ? shortSide : longSide;
+  const boxWidth = Math.max(1, pageWidth - margin * 2);
+  const boxHeight = Math.max(1, pageHeight - margin * 2);
+
+  const embedSide = async (side: IdCardSide) => {
+    const rotation = (((Math.round((side.rotation ?? 0) / 90) * 90) % 360) + 360) % 360;
+    const needsReencode = rotation !== 0 || options.quality !== "original" || side.kind === "webp";
+    if (!needsReencode) {
+      const raw = new Uint8Array(side.bytes);
+      return side.kind === "png" ? pdf.embedPng(raw) : pdf.embedJpg(raw);
+    }
+    const target: "keep" | "jpeg" | "png" = options.quality === "original" ? "keep" : "jpeg";
+    const rendered = await renderImageBytes(
+      side.bytes,
+      side.kind,
+      rotation,
+      QUALITY_MAX_EDGE[options.quality],
+      target,
+      QUALITY_JPEG[options.quality],
+    );
+    return rendered.kind === "png" ? pdf.embedPng(rendered.bytes) : pdf.embedJpg(rendered.bytes);
+  };
+
+  report(id, 18, "Placing the card…");
+  const frontImage = await embedSide(front);
+  const backImage = back ? await embedSide(back) : null;
+
+  const drawInto = (page: PDFPage, image: typeof frontImage, boxY: number, boxHeight: number) => {
+    const scale = Math.min(boxWidth / image.width, boxHeight / image.height);
+    const width = image.width * scale;
+    const height = image.height * scale;
+    page.drawImage(image, {
+      x: margin + (boxWidth - width) / 2,
+      y: boxY + (boxHeight - height) / 2,
+      width,
+      height,
+    });
+  };
+
+  if (options.layout === "single" || !backImage) {
+    const page = pdf.addPage([pageWidth, pageHeight]);
+    if (backImage) {
+      const gap = Math.round(boxHeight * 0.04);
+      const half = (boxHeight - gap) / 2;
+      drawInto(page, frontImage, margin + half + gap, half);
+      drawInto(page, backImage, margin, half);
+    } else {
+      drawInto(page, frontImage, margin, boxHeight);
+    }
+  } else {
+    const frontPage = pdf.addPage([pageWidth, pageHeight]);
+    drawInto(frontPage, frontImage, margin, boxHeight);
+    const backPage = pdf.addPage([pageWidth, pageHeight]);
+    drawInto(backPage, backImage, margin, boxHeight);
+  }
+
+  report(id, 88, "Saving PDF…");
+  const bytes = await pdf.save();
+  report(id, 100);
+  return { buffer: toTransferable(bytes), pageCount: pdf.getPageCount(), size: bytes.byteLength };
+}
+
 /* ───────────────────────────── Message handling ───────────────────────────── */
 
 let queue: Promise<void> = Promise.resolve();
@@ -314,7 +393,10 @@ scope.addEventListener("message", (event: MessageEvent<PdfWorkerRequest>) => {
       const result =
         request.type === "imagesToPdf"
           ? await handleImagesToPdf(request.id, request.payload)
-          : await handleMergePdfs(request.id, request.payload);
+          : request.type === "mergePdfs"
+            ? await handleMergePdfs(request.id, request.payload)
+            : await handleIdCardPdf(request.id, request.payload);
+
       report(request.id, 100);
       const message: PdfWorkerResponse = { id: request.id, type: "done", result };
       scope.postMessage(message, [result.buffer]);
@@ -326,7 +408,9 @@ scope.addEventListener("message", (event: MessageEvent<PdfWorkerRequest>) => {
           error,
           request.type === "imagesToPdf"
             ? "The PDF could not be created. Try fewer images or a lower quality setting."
-            : "The PDFs could not be merged. Try removing the file that failed and adding it again.",
+            : request.type === "idCardPdf"
+              ? "The ID card PDF could not be created. Try a lower image quality or a different page size."
+              : "The PDFs could not be merged. Try removing the file that failed and adding it again.",
         ),
       };
       scope.postMessage(message);

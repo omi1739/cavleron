@@ -1,5 +1,7 @@
 import { ToolError, toToolError } from "../errors";
 import type {
+  IdCardPdfOptions,
+  IdCardSide,
   ImagesToPdfInput,
   ImagesToPdfOptions,
   MergePagePayload,
@@ -139,4 +141,20 @@ export function mergePdfs(
 ): Promise<PdfFileResult> {
   const transfer = documents.map((doc) => doc.bytes);
   return post((id) => ({ id, type: "mergePdfs", payload: { documents, pages } }), transfer, onProgress);
+}
+
+/** Place the front (and optional back) of an ID card on a PDF page or on separate pages. */
+export function createIdCardPdf(
+  front: IdCardSide,
+  back: IdCardSide | null,
+  options: IdCardPdfOptions,
+  onProgress?: (progress: PdfProgress) => void,
+): Promise<PdfFileResult> {
+  const transfer = [front.bytes];
+  if (back) transfer.push(back.bytes);
+  return post(
+    (id) => ({ id, type: "idCardPdf", payload: { front, back, options } }),
+    transfer,
+    onProgress,
+  );
 }

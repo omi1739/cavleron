@@ -54,7 +54,7 @@ const MIME = {
 // Mirrors public/_headers (without HTTPS-only upgrade-insecure-requests) so the
 // smoke run proves the shipped CSP does not break workers, blobs or PDF.js.
 const CSP =
-  "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+  "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
 const server = createServer(async (req, res) => {
   res.setHeader("Content-Security-Policy", CSP);
@@ -488,10 +488,12 @@ await step("Home, legal pages, SEO files and brand assets respond", async () => 
     "image-converter",
     "crop-rotate",
     "pdf-merge",
+    "document-scanner",
+    "id-card-scanner",
   ]) {
     assert((await page.locator(`a[href="/${slug}/"]`).count()) >= 1, `home should link to /${slug}/`);
   }
-  assert((await page.locator('a[href="/document-scanner/"]').count()) === 0, "planned tools must not be links");
+  assert((await page.locator('a[href="/ocr/"]').count()) === 0, "planned tools must not be links");
   const ldScripts = await page.locator('script[type="application/ld+json"]').allTextContents();
   assert(ldScripts.length >= 1, "home JSON-LD missing");
   const ld = JSON.parse(ldScripts[0]);

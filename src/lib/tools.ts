@@ -241,9 +241,10 @@ const TOOL_LIST: ToolDefinition[] = [
       "Scan documents with your phone camera or gallery, detect page edges, fix perspective and export clean PDFs.",
     category: "scanner",
     release: 2,
-    status: "planned",
+    status: "available",
     icon: "scan",
-    keywords: ["document scanner online", "scan to pdf", "camscanner alternative"],
+    featured: true,
+    keywords: ["document scanner online", "scan to pdf", "camscanner alternative", "free document scanner"],
   },
   {
     slug: "id-card-scanner",
@@ -252,9 +253,9 @@ const TOOL_LIST: ToolDefinition[] = [
       "Capture the front and back of an ID card and place both sides neatly on one PDF page or on separate pages.",
     category: "scanner",
     release: 2,
-    status: "planned",
+    status: "available",
     icon: "idCard",
-    keywords: ["id card to pdf", "nid scanner", "student id scan"],
+    keywords: ["id card to pdf", "nid scanner", "student id scan", "id card front back pdf"],
   },
 
   // ── Release 3 — Student Productivity ─────────────────────────────────────
@@ -510,6 +511,16 @@ export function findTool(slug: string): ToolDefinition | undefined {
 }
 
 export const AVAILABLE_TOOLS = TOOLS.filter((tool) => tool.status === "available");
+
+/** True when at least one tool of that release has shipped. */
+export function isReleaseLive(release: ReleaseNumber): boolean {
+  return TOOLS.some((tool) => tool.release === release && tool.status === "available");
+}
+
+/** Releases that are still entirely planned, in roadmap order. */
+export function plannedReleases(): typeof RELEASES {
+  return RELEASES.filter((release) => !isReleaseLive(release.number));
+}
 
 export function toolsByCategory(category: CategoryId): ToolDefinition[] {
   return TOOLS.filter((tool) => tool.category === category);

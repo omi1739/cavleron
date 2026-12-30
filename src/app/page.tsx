@@ -6,7 +6,7 @@ import { ToolCard } from "@/components/tool-card";
 import { Badge } from "@/components/ui";
 import { faqSchema } from "@/lib/seo";
 import { siteConfig } from "@/lib/site";
-import { AVAILABLE_TOOLS, categoryById, categoriesWithAvailableTools, RELEASES } from "@/lib/tools";
+import { AVAILABLE_TOOLS, categoryById, categoriesWithAvailableTools, isReleaseLive, RELEASES } from "@/lib/tools";
 
 export const metadata: Metadata = {
   title: {
@@ -98,6 +98,8 @@ const HOW_STEPS = [
 
 export default function HomePage() {
   const groups = categoriesWithAvailableTools();
+  const shipped = RELEASES.filter((release) => isReleaseLive(release.number));
+  const latestRelease = shipped[shipped.length - 1];
   const extraSlots = (3 - (AVAILABLE_TOOLS.length % 3)) % 3;
   const extraCards = Math.max(extraSlots, 1);
 
@@ -266,9 +268,11 @@ export default function HomePage() {
         <div className="mx-auto w-full max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
           <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
             <div className="max-w-2xl">
-              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-brand">Release 1 · Core tools</p>
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-brand">
+                {latestRelease ? `Release ${latestRelease.number} · ${latestRelease.title}` : "Free tools"}
+              </p>
               <h2 className="mt-2 font-display text-4xl font-medium tracking-[-0.02em] text-ink sm:text-[2.6rem] sm:leading-[1.1]">
-                Seven everyday tools, ready right now.
+                {AVAILABLE_TOOLS.length} tools, ready right now.
               </h2>
             </div>
             <p className="max-w-sm text-sm leading-relaxed text-ink-soft">
@@ -395,7 +399,7 @@ export default function HomePage() {
 
           <div className="mt-10 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             {RELEASES.map((release) => {
-              const live = release.number === 1;
+              const live = isReleaseLive(release.number);
               return (
                 <article
                   key={release.number}
