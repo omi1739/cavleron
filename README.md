@@ -2,7 +2,7 @@
 
 Free, browser-based photo, PDF and student productivity tools. No account, no watermark, and files are processed on the user's device with Canvas, Web Workers and JavaScript libraries — nothing is uploaded to a server.
 
-Built with Next.js (static export), TypeScript and Tailwind CSS. The project is released in stages; **Release 1 (Core Tools)** and **Release 2 (Document Scanner)** are complete.
+Built with Next.js (static export), TypeScript and Tailwind CSS. The project is released in stages; **Release 1 (Core Tools)**, **Release 2 (Document Scanner)** and **Release 3 (Student Productivity)** are complete.
 
 ## What is in Release 1
 
@@ -25,7 +25,25 @@ Built with Next.js (static export), TypeScript and Tailwind CSS. The project is 
 
 Scanner types: Document, Book page, Receipt and ID/card, each with its own minimum outline size and starting filter. On-demand loading: OpenCV.js is fetched from `/vendor/opencv.js` only inside the scanner worker the first time a photo is detected — never on page load and never on the homepage.
 
-Site pages: home (`/`), About, Privacy Policy, Terms, Contact, and a 404 page. Planned tools for Releases 3–6 are listed on the homepage roadmap and are not clickable as working tools yet.
+## What is in Release 3
+
+| Tool | Route | What it does |
+| --- | --- | --- |
+| Cover Page Maker | `/cover-page-maker/` | Assignment / lab report / project / custom cover page with university, course, student, teacher and date fields, logo upload, four templates, colours, fonts, alignment and borders; live A4 preview; PNG and one-page A4 PDF export; save/open/delete designs in IndexedDB and export/import strict-validated JSON backups |
+| GPA Calculator | `/gpa-calculator/` | Credit-weighted GPA from courses and letter grades (UGC-style 4.0 scale), invalid rows reported |
+| CGPA Calculator | `/cgpa-calculator/` | Cumulative GPA across semesters weighted by credit hours |
+| Attendance Calculator | `/attendance-calculator/` | Current attendance %, classes you can still miss, classes needed to recover, unreachable 100% warning |
+| Class Routine Maker | `/routine-maker/` | Weekly Saturday–Friday routine (day, times, subject, room, teacher), saved in localStorage, PNG export drawn on canvas |
+| Study Planner | `/study-planner/` | Weekly study timetable with notes, planned-hours total and PNG export |
+| Exam Countdown | `/exam-countdown/` | Live countdown to each exam (days/hours/minutes/seconds) with due badges, saved in localStorage |
+| Assignment Deadline Tracker | `/deadline-tracker/` | Due-date list with done ticks, sorting and “days left” badges |
+| Word Counter | `/word-counter/` | Words, characters (with/without spaces), sentences, paragraphs, lines and reading time; Bangla aware |
+| Text Case Converter | `/case-converter/` | UPPERCASE, lowercase, Title Case, Sentence case, Capitalize Each Word, toggle and alternating case |
+| Citation Formatter | `/citation-formatter/` | APA 7, MLA 9, IEEE, Harvard and Chicago (author-date) references for books, journal articles and websites |
+
+Local data: cover designs live in IndexedDB (`student-toolkit` → `designs`); exams, deadlines, routine and study plans live in `localStorage` (`student-toolkit.*.v1` keys). All reads are re-validated, and every tool has a clear/delete option. Imported design backups are checked against a strict schema (`src/lib/cover/validate.ts`) — unknown keys, bad colours, oversized/unsafe logos and over-long fields are rejected with a plain message.
+
+Site pages: home (`/`), About, Privacy Policy, Terms, Contact, and a 404 page. Planned tools for Releases 4–6 are listed on the homepage roadmap and are not clickable as working tools yet.
 
 
 ## Getting started
@@ -84,6 +102,8 @@ Other hosts: upload the contents of `out/`. If your host does not read `_headers
 - The scanner never crops silently: the detected outline is shown with four draggable corners before a page is added, and when no clear outline is found a best-guess inset is shown with an explicit warning.
 - Size presets in the photo and signature tools are explicitly labelled as generic helpers — they are not claimed to match any passport, visa, exam or job application's official rules. Scanner page sizes (A4, US Letter, A3) are general page sizes, not official requirements of any office.
 - Every accepted file is validated by its magic bytes (`src/lib/files.ts`), not just its extension or MIME type.
+- Release 3 tools store only what the user asks to keep: cover designs in IndexedDB (`student-toolkit` → `designs`) and exam/deadline/routine/study-plan lists in `localStorage` (`student-toolkit.*.v1`). Each tool has a delete/clear control and the Privacy Policy explains that browser storage is not encrypted.
+- Imported cover-design backups are parsed with a strict schema (no unknown keys, capped strings, `#rrggbb` colours, PNG/JPEG/WebP data-URL logos only, 3 MB file cap) and never evaluated as code.
 
 ## Architecture
 
@@ -99,6 +119,10 @@ src/
     image/             Image worker types, pure math helpers, worker client
     pdf/               PDF types, worker client, lazy PDF.js loader
     scanner/           Scanner types, geometry/homography math, warp, filters, worker client
+    cover/             Cover design model, strict backup validation, canvas renderer
+    study/             Grades/attendance, text stats & case, citations, planner data + validators, weekly PNG
+    storage/           IndexedDB saved-design storage
+    hooks/             useObjectUrl, useLocalStorageState
     files.ts           Magic-byte sniffing and validation limits
     format.ts, download.ts, errors.ts, seo.ts, tools.ts, site.ts
   workers/
@@ -112,7 +136,7 @@ public/
 scripts/
   sync-vendor.mjs      Copy the PDF.js legacy worker and OpenCV.js into public/ before building
   fix-export-paths.mjs Flatten Next.js segment prefetch files on Windows
-  smoke.mjs            Headless-Chrome end-to-end checks for every Release 1–2 tool
+  smoke.mjs            Headless-Chrome end-to-end checks for every Release 1–3 tool
 ```
 
 ### How a tool processes a file
@@ -142,15 +166,15 @@ Password-protected PDFs are not supported yet (the merge tool explains how to un
 ## Testing
 
 ```bash
-npm run test        # Vitest unit tests for pure helpers (75 tests)
+npm run test        # Vitest unit tests for pure helpers (126 tests)
 npm run typecheck
 npm run build
-npm run smoke       # 16 end-to-end checks in real Chrome against out/
+npm run smoke       # 18 end-to-end checks in real Chrome against out/
 ```
 
-`scripts/smoke.mjs` serves `out/` with the production CSP headers and drives a real Chrome/Chromium through every tool: photo and signature resizing (checking real pixel output and transparency), batch WebP compression, target-size JPEG compression, images→PDF (page sizes, order, embedded image dimensions), JPG conversion with white flattening, crop/rotate, PDF merge (thumbnails via PDF.js, reorder/rotate/remove, corrupt-file rejection), the document scanner (OpenCV detection runs in the worker, corrected preview renders, page added, 1-page A4 PDF downloaded), the ID card scanner (front photo cleaned, 1-page PDF), client-side navigation, the service worker, SEO tags and static assets. Set `CHROME_PATH` if Chrome/Edge is not in a standard location. On a failure it saves a screenshot and path under the OS temp folder (`student-toolkit-smoke/`).
+`scripts/smoke.mjs` serves `out/` with the production CSP headers and drives a real Chrome/Chromium through every tool: photo and signature resizing (checking real pixel output and transparency), batch WebP compression, target-size JPEG compression, images→PDF (page sizes, order, embedded image dimensions), JPG conversion with white flattening, crop/rotate, PDF merge (thumbnails via PDF.js, reorder/rotate/remove, corrupt-file rejection), the document scanner (OpenCV detection runs in the worker, corrected preview renders, page added, 1-page A4 PDF downloaded), the ID card scanner (front photo cleaned, 1-page PDF), the cover page maker (preview canvas drawn, PNG dimensions, 1-page A4 PDF, design saved to IndexedDB and listed), the GPA/attendance/word-counter results, client-side navigation, the service worker, SEO tags and static assets. Set `CHROME_PATH` if Chrome/Edge is not in a standard location. On a failure it saves a screenshot and path under the OS temp folder (`student-toolkit-smoke/`).
 
-Unit tests cover byte sniffing (`src/lib/files.ts`), formatting/parsing helpers (`src/lib/format.ts`), dimension math (`src/lib/image/math.ts`) and the scanner pipeline (`src/lib/scanner/math.ts` — quad ordering, convexity, homography; `src/lib/scanner/warp.ts` — perspective warp, resizing, filters, Otsu threshold, shadow removal). Before a public launch, also run a manual smoke test on a real phone: add and process files with each tool, capture from the camera and check the stream stops, cancel a long operation, try a wrong file type, and test offline reload after the service worker installs.
+Unit tests cover byte sniffing (`src/lib/files.ts`), formatting/parsing helpers (`src/lib/format.ts`), dimension math (`src/lib/image/math.ts`), the scanner pipeline (`src/lib/scanner/math.ts`, `warp.ts`) and the Release 3 helpers (`grades.ts` — GPA/CGPA/attendance, `text.ts` — word counts & case conversion incl. Bangla, `citation.ts` — five styles, `planner.ts` — dates & record validators, `cover/validate.ts` — strict design/backup parsing). Before a public launch, also run a manual smoke test on a real phone: add and process files with each tool, capture from the camera and check the stream stops, cancel a long operation, try a wrong file type, save and reopen a cover design, and test offline reload after the service worker installs.
 
 ## Pre-launch checklist
 
@@ -165,7 +189,7 @@ Unit tests cover byte sniffing (`src/lib/files.ts`), formatting/parsing helpers 
 
 - **Release 1 — Core Tools (done):** the seven tools above plus site pages, validation, downloads, SEO, PWA basics.
 - **Release 2 — Document Scanner (done):** camera capture and gallery import, OpenCV.js edge detection with manual corner correction, perspective correction, filters and shadow reduction, multi-page scanning with reorder/rotate/delete, single-page and multi-page PDF, JPG/PNG export, ID card scanner (one page or two), book/receipt/card scan modes.
-- **Release 3 — Student Productivity:** cover page maker with local storage, CGPA/GPA/attendance calculators, routine maker, study planner, exam countdown, deadline tracker, word counter, case converter, citation formatter.
+- **Release 3 — Student Productivity (done):** cover page maker (assignment/lab/project) with logo, templates, PNG/A4 PDF export and IndexedDB saving plus import/export backups; CGPA, GPA and attendance calculators; class routine maker and study planner (weekly PNG export); exam countdown; assignment deadline tracker; word counter; text case converter; citation formatter (APA/MLA/IEEE/Harvard/Chicago).
 - **Release 4 — Poster Designer:** Konva editor, templates, layers, snapping, undo/redo, PNG/JPG/PDF export.
 - **Release 5 — Advanced PDF:** split, compress, PDF to image, page manager, annotate/watermark/page numbers, password protect/remove, PDF inspector.
 - **Release 6 — OCR & Utilities:** Bangla + English OCR with lazy-loaded Tesseract.js, text↔PDF/image, QR and barcode generators, metadata/resolution checkers, blank page detector.

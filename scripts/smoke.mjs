@@ -529,6 +529,17 @@ await step("Home, legal pages, SEO files and brand assets respond", async () => 
     "pdf-merge",
     "document-scanner",
     "id-card-scanner",
+    "cover-page-maker",
+    "cgpa-calculator",
+    "gpa-calculator",
+    "attendance-calculator",
+    "routine-maker",
+    "study-planner",
+    "exam-countdown",
+    "deadline-tracker",
+    "word-counter",
+    "case-converter",
+    "citation-formatter",
   ]) {
     assert((await page.locator(`a[href="/${slug}/"]`).count()) >= 1, `home should link to /${slug}/`);
   }
@@ -982,6 +993,57 @@ await step("ID card scanner cleans a card photo and exports a 1-page PDF", async
   const pdf = await PDFDocument.load(dl.bytes);
   assert(pdf.getPageCount() === 1, `expected 1 page with only a front, got ${pdf.getPageCount()}`);
   tracker.assertClean("id card scanner");
+  await page.close();
+});
+
+console.log("\nCover page maker");
+await step("Draws a cover page, downloads PNG and A4 PDF, and saves it in the browser", async () => {
+  const page = await openPage();
+  const tracker = trackPageErrors(page);
+  await page.goto(`${BASE}/cover-page-maker/`, { waitUntil: "load" });
+  await page.locator("#cover-university").fill("Example University");
+  await page.locator("#cover-studentName").fill("Ayesha Rahman");
+  await page.locator("#cover-courseCode").fill("PHY 101");
+  await until(
+    async () => {
+      const box = await page
+        .locator('canvas[aria-label="Cover page preview"]')
+        .evaluate((node) => ({ w: node.width, h: node.height }));
+      return box.w === 900 && box.h > 1000;
+    },
+    { message: "cover preview canvas", timeout: 20000 },
+  );
+  const png = await downloadByClick(page, page.getByRole("button", { name: "Download PNG" }));
+  assert(png.suggested.endsWith(".png"), `unexpected PNG filename ${png.suggested}`);
+  assert(isPng(png.bytes), "cover PNG is not a PNG");
+  const decoded = decodePng(png.bytes);
+  assert(decoded.width === 1240, `cover PNG width ${decoded.width}`);
+  const pdfDl = await downloadByClick(page, page.getByRole("button", { name: "Download A4 PDF" }));
+  const doc = await PDFDocument.load(pdfDl.bytes);
+  assert(doc.getPageCount() === 1, "cover PDF should be 1 page");
+  const size = doc.getPage(0).getSize();
+  assert(Math.abs(size.width - 595.28) < 0.5 && Math.abs(size.height - 841.89) < 0.5, "cover PDF should be A4 portrait");
+  await page.getByRole("button", { name: "Save design" }).click();
+  await page.getByText("was saved in this browser").waitFor({ timeout: 10000 });
+  await page.getByRole("button", { name: "Open" }).first().waitFor({ timeout: 5000 });
+  tracker.assertClean("cover page maker");
+  await page.close();
+});
+
+console.log("\nStudy tools");
+await step("GPA calculator, attendance calculator and word counter give correct results", async () => {
+  const page = await openPage();
+  const tracker = trackPageErrors(page);
+  await page.goto(`${BASE}/gpa-calculator/`, { waitUntil: "load" });
+  await page.getByText("3.77").first().waitFor({ timeout: 10000 });
+
+  await page.goto(`${BASE}/attendance-calculator/`, { waitUntil: "load" });
+  await page.getByText("You can still miss 4 more classes").waitFor({ timeout: 10000 });
+
+  await page.goto(`${BASE}/word-counter/`, { waitUntil: "load" });
+  await page.locator("#wc-text").fill("One two three.");
+  await page.getByText("3", { exact: true }).first().waitFor({ timeout: 5000 });
+  tracker.assertClean("study tools");
   await page.close();
 });
 

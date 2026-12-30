@@ -72,8 +72,11 @@ export default function AboutPage() {
         compression, images-to-PDF, PDF merge, crop and rotate, and an image format converter. Release 2 adds the
         document scanner — camera capture, automatic page-edge detection, perspective correction, clean-up filters,
         multi-page PDF and direct JPG/PNG export — plus an ID card scanner that puts the front and back of a card on one
-        page or two. The <Link href="/#roadmap">roadmap</Link> shows what is planned next — academic cover pages and
-        calculators, a poster designer, advanced PDF management, and Bangla/English OCR.
+        page or two. Release 3 brings academic tools: an assignment, lab report and project cover page maker with logo
+        upload, A4 PDF/PNG export and in-browser saving, CGPA, GPA and attendance calculators, a class routine maker, a
+        study planner, an exam countdown, an assignment deadline tracker, a word counter, a text case converter and a
+        citation formatter. The <Link href="/#roadmap">roadmap</Link> shows what is planned next — a poster designer,
+        advanced PDF management, and Bangla/English OCR.
       </p>
 
       <h2>How processing stays on your device</h2>

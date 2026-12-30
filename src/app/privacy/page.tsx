@@ -57,7 +57,11 @@ export default function PrivacyPage() {
       <ul>
         <li>We do not require or offer user accounts, so we do not collect names, email addresses or passwords.</li>
         <li>We do not receive, store or log the documents, photos, signatures or PDFs you process.</li>
-        <li>We do not store your files in cookies, localStorage or IndexedDB in the current release.</li>
+        <li>
+          Tools that let you save your work — cover page designs, exam dates, assignment deadlines, class routines and
+          study plans — keep that data only in your own browser&rsquo;s storage on your device. You can delete it inside
+          the tool or through your browser settings.
+        </li>
         <li>We do not use advertising networks, third-party analytics or tracking pixels in the current release.</li>
       </ul>
 
@@ -80,9 +84,10 @@ export default function PrivacyPage() {
         quickly and works without a connection. Application caching does not include files you select for processing.
       </p>
       <p>
-        Future features &mdash; for example, saving a cover-page design in your browser &mdash; may store data in your
-        browser&rsquo;s local storage (IndexedDB). That data stays on your device and can be deleted by you at any time.
-        Browser storage is not encrypted by the application, so do not save sensitive information on a shared device.
+        Future features &mdash; for example, sharing designs between devices &mdash; may change this. Any browser storage
+        we do use stays on your device and can be deleted by you at any time, from inside the tool or through your
+        browser&rsquo;s site-data settings. Browser storage is not encrypted by the application, so do not save
+        sensitive information on a shared device.
       </p>
 
       <h2>6. Advertising and analytics</h2>

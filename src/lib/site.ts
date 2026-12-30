@@ -18,6 +18,10 @@ export const NAV_LINKS = [
 export const FOOTER_TOOL_LINKS = [
   { href: "/document-scanner/", label: "Document Scanner" },
   { href: "/id-card-scanner/", label: "ID Card Scanner" },
+  { href: "/cover-page-maker/", label: "Cover Page Maker" },
+  { href: "/cgpa-calculator/", label: "CGPA Calculator" },
+  { href: "/word-counter/", label: "Word Counter" },
+  { href: "/citation-formatter/", label: "Citation Formatter" },
   { href: "/photo-resizer/", label: "Photo Resizer" },
   { href: "/signature-resizer/", label: "Signature Resizer" },
   { href: "/image-compress/", label: "Image Compression" },

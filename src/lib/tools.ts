@@ -266,7 +266,7 @@ const TOOL_LIST: ToolDefinition[] = [
       "Create university assignment, lab report and project cover pages with your logo, course details and Bangla or English text.",
     category: "student",
     release: 3,
-    status: "planned",
+    status: "available",
     icon: "cover",
     keywords: ["assignment cover page", "lab report cover page", "cover page maker"],
   },
@@ -276,7 +276,7 @@ const TOOL_LIST: ToolDefinition[] = [
     description: "Work out your semester-wise CGPA with credit-weighted grade points.",
     category: "student",
     release: 3,
-    status: "planned",
+    status: "available",
     icon: "calculator",
   },
   {
@@ -285,7 +285,7 @@ const TOOL_LIST: ToolDefinition[] = [
     description: "Calculate your GPA for a single term from grades and credit hours.",
     category: "student",
     release: 3,
-    status: "planned",
+    status: "available",
     icon: "calculator",
   },
   {
@@ -294,7 +294,7 @@ const TOOL_LIST: ToolDefinition[] = [
     description: "Check your attendance percentage and see how many classes you can still miss.",
     category: "student",
     release: 3,
-    status: "planned",
+    status: "available",
     icon: "calendarCheck",
   },
   {
@@ -303,7 +303,7 @@ const TOOL_LIST: ToolDefinition[] = [
     description: "Build a clean weekly class routine you can save as an image or PDF.",
     category: "student",
     release: 3,
-    status: "planned",
+    status: "available",
     icon: "calendar",
   },
   {
@@ -312,7 +312,7 @@ const TOOL_LIST: ToolDefinition[] = [
     description: "Plan your week with a simple study timetable and study-session planner.",
     category: "student",
     release: 3,
-    status: "planned",
+    status: "available",
     icon: "notebook",
   },
   {
@@ -321,7 +321,7 @@ const TOOL_LIST: ToolDefinition[] = [
     description: "Track upcoming exams with a live countdown and personal task checklist.",
     category: "student",
     release: 3,
-    status: "planned",
+    status: "available",
     icon: "timer",
   },
   {
@@ -330,7 +330,7 @@ const TOOL_LIST: ToolDefinition[] = [
     description: "Keep assignment deadlines in one place and see what needs attention first.",
     category: "student",
     release: 3,
-    status: "planned",
+    status: "available",
     icon: "listCheck",
   },
   {
@@ -339,7 +339,7 @@ const TOOL_LIST: ToolDefinition[] = [
     description: "Count words, characters, sentences and paragraphs as you type.",
     category: "student",
     release: 3,
-    status: "planned",
+    status: "available",
     icon: "writing",
   },
   {
@@ -348,7 +348,7 @@ const TOOL_LIST: ToolDefinition[] = [
     description: "Switch text between uppercase, lowercase, title case, sentence case and more.",
     category: "student",
     release: 3,
-    status: "planned",
+    status: "available",
     icon: "text",
   },
   {
@@ -357,7 +357,7 @@ const TOOL_LIST: ToolDefinition[] = [
     description: "Format references in common academic styles and review them before copying.",
     category: "student",
     release: 3,
-    status: "planned",
+    status: "available",
     icon: "book",
   },
 
