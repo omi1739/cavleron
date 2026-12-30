@@ -185,6 +185,33 @@ Unit tests cover byte sniffing (`src/lib/files.ts`), formatting/parsing helpers 
 - [ ] Verify security headers on the deployed host using your browser's network tab.
 - [ ] Only when ads/analytics are introduced: add consent where required and revise the Privacy Policy first.
 
+## Zero-cost policy — every tool is built with free software
+
+The project must never require money to build, host or run, and every tool must stay free for its users. This is a development rule for all current and future releases.
+
+**Verified for Releases 1–3**
+
+- Every dependency is **MIT or Apache-2.0** — Next.js, React, Tailwind CSS, pdf-lib, @pdf-lib/fontkit, pdfjs-dist, @techstark/opencv-js, TypeScript, Vitest and playwright-core. No paid, "pro", trial or commercially licensed package is installed.
+- **No paid API, cloud service, CDN or tracking script** is used at runtime. All processing runs in the browser; the only URLs in the app source are schema.org identifiers, the site's own address and the SVG namespace.
+- Fonts (Manrope, Newsreader, Noto Sans Bengali) are fetched once **at build time** by `next/font` and self-hosted under the SIL Open Font License. OpenCV.js and the PDF.js worker are copied out of `node_modules` into `public/` by `scripts/sync-vendor.mjs`.
+- Icons, brand images and cover templates are **original to the project** — no paid stock assets or template marketplaces.
+- Hosting is a plain static export that fits the **free tiers** of Cloudflare Pages / Netlify / GitHub Pages — no server, database or paid plan. The default `student-toolkit.pages.dev` address is free; a custom domain is optional and not required.
+
+**Planned choices for the remaining releases (free and open-source; confirmed at build time before anything is installed)**
+
+| Release | Need | Free option | Licence |
+| --- | --- | --- | --- |
+| 4 | Poster editor canvas | Konva | MIT |
+| 5 | Split, page manager, annotate, watermarks, page numbers | pdf-lib (already installed) | MIT |
+| 5 | PDF to image | pdfjs-dist (already installed) | Apache-2.0 |
+| 5 | PDF compression | rasterize with pdfjs + rebuild with pdf-lib — no new dependency | — |
+| 5 | Password protection / authorised removal | a free pdf-lib-compatible encryption library, verified before use; if none is suitable the feature is scoped and its limits stated plainly | non-paid only |
+| 6 | Bangla + English OCR | Tesseract.js and the `tessdata` language models, vendored into `public/` (no API key) | Apache-2.0 |
+| 6 | QR code / barcode | a free npm package (e.g. `qrcode`, `jsbarcode`) or in-house drawing | MIT |
+| 6 | Bangla text in PDF | Noto Sans Bengali (already used) embedded via @pdf-lib/fontkit | SIL OFL 1.1 |
+
+**Rule before installing anything new:** its licence must be MIT / Apache-2.0 / BSD / ISC / SIL OFL (or similarly permissive open source), it must not need an account, API key, trial or paid plan, and it must not call a paid third-party service. Anything that fails this check is not used. Tools themselves stay 100% free for users — no premium gates, no watermark, no sign-up.
+
 ## Release roadmap
 
 - **Release 1 — Core Tools (done):** the seven tools above plus site pages, validation, downloads, SEO, PWA basics.
