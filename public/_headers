@@ -3,9 +3,12 @@
 #
 # Note on CSP: Next.js static export hydrates pages with inline scripts, so
 # 'unsafe-inline' is required for script-src unless you add hashes at build time.
-# 'wasm-unsafe-eval' lets the scanner worker compile its same-origin OpenCV.js
-# WebAssembly module; plain eval() stays blocked. No third-party scripts are
-# loaded. Camera access is same-origin only and never requested on page load.
+# 'wasm-unsafe-eval' + 'unsafe-eval' are needed by the scanner worker's bundled
+# OpenCV.js: its Emscripten/embind runtime compiles WebAssembly and builds two
+# small glue functions with `new Function`. No third-party scripts are loaded
+# and user data is never evaluated as code (script-src stays limited to 'self').
+# If you host elsewhere, reproduce these headers in your host's configuration.
+# Camera access is same-origin only and never requested on page load.
 
 /*
   X-Content-Type-Options: nosniff
@@ -13,7 +16,7 @@
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(self), microphone=(), geolocation=(), payment=(), usb=()
   Cross-Origin-Opener-Policy: same-origin
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
 
 /sw.js
   Cache-Control: no-cache

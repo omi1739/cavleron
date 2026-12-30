@@ -1,0 +1,338 @@
+/// <reference lib="webworker" />
+/**
+ * Document scanner worker.
+ *
+ * - `detect`: finds the page outline with OpenCV.js (loaded on demand from
+ *   /vendor/opencv.js and only when a scan starts). Falls back to a best-guess
+ *   outline — never silently crops — when no clear page edges are found.
+ * - `render`: applies the four-corner perspective correction, the chosen
+ *   enhancement filter and the output rotation, then encodes the page.
+ *
+ * All heavy pixel work stays off the main thread, and every OpenCV Mat is
+ * released in a `finally` block so memory does not accumulate between pages.
+ */
+import type * as OpenCvModule from "@techstark/opencv-js";
+import { FORMAT_LABEL, FORMAT_MIME, type OutputFormat } from "../lib/image/types";
+import { applyScanFilter } from "../lib/scanner/enhance";
+import { clampPoint, insetQuad, isUsableQuad, orderQuad, quadArea, quadToPixels, type Point } from "../lib/scanner/math";
+import {
+  DETECT_MAX_EDGE,
+  SCAN_PAGE_EDGE,
+  type DetectPayload,
+  type DetectResult,
+  type RenderPayload,
+  type RenderResult,
+  type ScannerWorkerRequest,
+  type ScannerWorkerResponse,
+  type ScanTarget,
+} from "../lib/scanner/types";
+import { scaleToMaxEdge, warpToRect, type RgbaImage } from "../lib/scanner/warp";
+
+const scope = self as unknown as DedicatedWorkerGlobalScope;
+
+type OpenCv = typeof OpenCvModule;
+
+function report(id: number, value: number, label?: string): void {
+  const message: ScannerWorkerResponse = { id, type: "progress", value, label };
+  scope.postMessage(message);
+}
+
+function friendly(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.message) return error.message;
+  return fallback;
+}
+
+/* ───────────────────────────── Decoding ───────────────────────────── */
+
+async function decodeToCanvas(input: ArrayBuffer, inputType: string): Promise<OffscreenCanvas> {
+  let bitmap: ImageBitmap;
+  try {
+    bitmap = await createImageBitmap(new Blob([input], { type: inputType }));
+  } catch {
+    throw new Error(
+      "This photo could not be opened. It may be damaged or use a format your browser cannot decode.",
+    );
+  }
+
+  try {
+    if (bitmap.width < 8 || bitmap.height < 8) {
+      throw new Error("This photo is too small to scan. Please choose a larger image.");
+    }
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Your browser does not support the canvas features needed for scanning.");
+    ctx.drawImage(bitmap, 0, 0);
+    return canvas;
+  } finally {
+    bitmap.close();
+  }
+}
+
+function readPixels(canvas: OffscreenCanvas): RgbaImage {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Your browser does not support the canvas features needed for scanning.");
+  const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  return { data: image.data, width: image.width, height: image.height };
+}
+
+/* ───────────────────────────── OpenCV loader ───────────────────────────── */
+
+let cvPromise: Promise<OpenCv> | null = null;
+
+/**
+ * Loads OpenCV.js into this worker the first time it is needed. The bundle is a
+ * UMD script that publishes a promise on `globalThis.cv` inside workers.
+ */
+function loadOpenCv(): Promise<OpenCv> {
+  if (!cvPromise) {
+    cvPromise = (async () => {
+      importScripts("/vendor/opencv.js");
+      const published = (globalThis as unknown as { cv?: unknown }).cv;
+      const module = await Promise.resolve(published);
+      if (!module) throw new Error("OpenCV.js did not initialise.");
+      return module as OpenCv;
+    })().catch((error: unknown) => {
+      cvPromise = null;
+      throw error;
+    });
+  }
+  return cvPromise;
+}
+
+/* ───────────────────────────── Edge detection ───────────────────────────── */
+
+const DETECT_MIN_SHARE: Record<ScanTarget, number> = {
+  document: 0.12,
+  book: 0.12,
+  receipt: 0.05,
+  card: 0.03,
+};
+
+const FALLBACK_INSET: Record<ScanTarget, number> = {
+  document: 0.05,
+  book: 0.06,
+  receipt: 0.08,
+  card: 0.08,
+};
+
+interface Candidate {
+  quad: ReturnType<typeof insetQuad>;
+  area: number;
+}
+
+function detectCandidate(cv: OpenCv, image: RgbaImage, target: ScanTarget): Candidate | null {
+  const imageData = new ImageData(new Uint8ClampedArray(image.data), image.width, image.height);
+  const src = cv.matFromImageData(imageData);
+  const gray = new cv.Mat();
+  const blurred = new cv.Mat();
+  const edges = new cv.Mat();
+  const kernel = cv.Mat.ones(3, 3, cv.CV_8UC1);
+  const dilated = new cv.Mat();
+  const contours = new cv.MatVector();
+  const hierarchy = new cv.Mat();
+
+  try {
+    cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY);
+    cv.GaussianBlur(gray, blurred, new cv.Size(5, 5), 0, 0, cv.BORDER_DEFAULT);
+    cv.Canny(blurred, edges, 40, 130, 3, false);
+    cv.dilate(edges, dilated, kernel);
+    cv.findContours(dilated, contours, hierarchy, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE);
+
+    const imageArea = image.width * image.height;
+    const minShare = DETECT_MIN_SHARE[target];
+    let best: Candidate | null = null;
+
+    for (let index = 0; index < contours.size(); index += 1) {
+      const contour = contours.get(index);
+      try {
+        const area = cv.contourArea(contour, false);
+        const share = area / imageArea;
+        if (share < minShare || share > 0.999) continue;
+
+        const perimeter = cv.arcLength(contour, true);
+        if (!Number.isFinite(perimeter) || perimeter <= 0) continue;
+
+        for (const tolerance of [0.02, 0.03, 0.045]) {
+          const approx = new cv.Mat();
+          try {
+            cv.approxPolyDP(contour, approx, tolerance * perimeter, true);
+            if (approx.rows !== 4) continue;
+
+            const points: Point[] = [];
+            for (let i = 0; i < 4; i += 1) {
+              points.push(
+                clampPoint({
+                  x: approx.data32S[i * 2] / image.width,
+                  y: approx.data32S[i * 2 + 1] / image.height,
+                }),
+              );
+            }
+            const quad = orderQuad(points);
+            if (!quad || !isUsableQuad(quad, minShare * 0.8)) continue;
+            const quadShare = quadArea(quad);
+            if (!best || quadShare > best.area) best = { quad, area: quadShare };
+            break;
+          } finally {
+            approx.delete();
+          }
+        }
+      } finally {
+        contour.delete();
+      }
+    }
+
+    return best;
+  } finally {
+    src.delete();
+    gray.delete();
+    blurred.delete();
+    edges.delete();
+    kernel.delete();
+    dilated.delete();
+    hierarchy.delete();
+    contours.delete();
+  }
+}
+
+/* ───────────────────────────── Request handlers ───────────────────────────── */
+
+function fallbackDetect(target: ScanTarget, warning: string): DetectResult {
+  return { quad: insetQuad(FALLBACK_INSET[target]), detected: false, confidence: 0, warning };
+}
+
+const NO_OUTLINE_WARNING =
+  "No clear page outline was found, so a best-guess outline was placed. Drag the four corners to match your page.";
+
+async function handleDetect(id: number, payload: DetectPayload): Promise<DetectResult> {
+  report(id, 6, "Preparing photo…");
+  const canvas = await decodeToCanvas(payload.input, payload.inputType);
+  const source = scaleToMaxEdge(readPixels(canvas), DETECT_MAX_EDGE);
+
+  report(id, 16, "Loading edge detection…");
+  let cv: OpenCv;
+  try {
+    cv = await loadOpenCv();
+  } catch {
+    return fallbackDetect(
+      payload.target,
+      "Edge detection could not start on this device, so a best-guess outline was placed. Drag the four corners to match your page.",
+    );
+  }
+
+  report(id, 58, "Looking for the page outline…");
+  try {
+    const candidate = detectCandidate(cv, source, payload.target);
+    if (!candidate) return fallbackDetect(payload.target, NO_OUTLINE_WARNING);
+    return {
+      quad: candidate.quad,
+      detected: true,
+      confidence: Math.min(1, Math.max(0, candidate.area)),
+    };
+  } catch {
+    return fallbackDetect(payload.target, NO_OUTLINE_WARNING);
+  }
+}
+
+async function handleRender(id: number, payload: RenderPayload): Promise<RenderResult> {
+  report(id, 5, "Opening photo…");
+  const canvas = await decodeToCanvas(payload.input, payload.inputType);
+  const source = readPixels(canvas);
+
+  report(id, 16, "Straightening the page…");
+  const corners = quadToPixels(payload.quad, source.width, source.height);
+  const rectified = warpToRect(source, corners, { maxEdge: payload.maxEdge ?? SCAN_PAGE_EDGE });
+  const rectifiedWidth = rectified.width;
+  const rectifiedHeight = rectified.height;
+
+  report(id, 62, "Enhancing the page…");
+  applyScanFilter(rectified, payload.filter, payload.adjust);
+
+  report(id, 82, "Encoding the page…");
+  const rotation = (((Math.round((payload.rotation ?? 0) / 90) * 90) % 360) + 360) % 360;
+  const swapped = rotation === 90 || rotation === 270;
+  const width = swapped ? rectifiedHeight : rectifiedWidth;
+  const height = swapped ? rectifiedWidth : rectifiedHeight;
+
+  const output = new OffscreenCanvas(width, height);
+  const ctx = output.getContext("2d");
+  if (!ctx) throw new Error("Your browser does not support the canvas features needed for scanning.");
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, width, height);
+
+  if (rotation === 0) {
+    const frame = new ImageData(rectifiedWidth, rectifiedHeight);
+    frame.data.set(rectified.data);
+    ctx.putImageData(frame, 0, 0);
+  } else {
+    const layer = new OffscreenCanvas(rectifiedWidth, rectifiedHeight);
+    const layerCtx = layer.getContext("2d");
+    if (!layerCtx) throw new Error("Your browser does not support the canvas features needed for scanning.");
+    const frame = new ImageData(rectifiedWidth, rectifiedHeight);
+    frame.data.set(rectified.data);
+    layerCtx.putImageData(frame, 0, 0);
+    ctx.translate(width / 2, height / 2);
+    ctx.rotate((rotation * Math.PI) / 180);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(layer, -rectifiedWidth / 2, -rectifiedHeight / 2);
+  }
+
+  const format: OutputFormat = payload.output.format;
+  const mime = FORMAT_MIME[format];
+  const quality =
+    format === "png" ? undefined : Math.min(1, Math.max(0.1, payload.output.quality ?? 0.92));
+  let blob: Blob;
+  try {
+    blob = await output.convertToBlob({ type: mime, quality });
+  } catch {
+    throw new Error("The scanned page could not be encoded. Try a smaller page or a different format.");
+  }
+  if (blob.type !== mime) {
+    throw new Error(`Your browser cannot create ${FORMAT_LABEL[format]} files. Please choose a different format.`);
+  }
+
+  const buffer = await blob.arrayBuffer();
+  report(id, 99, "Page ready");
+  return {
+    buffer,
+    width,
+    height,
+    mime,
+    format,
+    size: blob.size,
+    rectifiedWidth,
+    rectifiedHeight,
+  };
+}
+
+/* ───────────────────────────── Message handling ───────────────────────────── */
+
+let queue: Promise<void> = Promise.resolve();
+
+scope.addEventListener("message", (event: MessageEvent<ScannerWorkerRequest>) => {
+  const request = event.data;
+  if (!request || !request.id) return;
+
+  queue = queue.then(async () => {
+    try {
+      if (request.type === "detect") {
+        const result = await handleDetect(request.id, request.payload);
+        const message: ScannerWorkerResponse = { id: request.id, type: "detected", result };
+        scope.postMessage(message);
+        report(request.id, 100);
+        return;
+      }
+      const result = await handleRender(request.id, request.payload);
+      const message: ScannerWorkerResponse = { id: request.id, type: "rendered", result };
+      scope.postMessage(message, [result.buffer]);
+    } catch (error) {
+      const message: ScannerWorkerResponse = {
+        id: request.id,
+        type: "error",
+        code: "scanner-error",
+        message: friendly(error, "This photo could not be scanned. Please try again with another image."),
+      };
+      scope.postMessage(message);
+    }
+  });
+});
