@@ -381,7 +381,7 @@ const TOOL_LIST: ToolDefinition[] = [
     description: "Extract selected pages, split by page ranges or save each page as its own PDF.",
     category: "pdf",
     release: 5,
-    status: "planned",
+    status: "available",
     icon: "split",
   },
   {
@@ -390,7 +390,7 @@ const TOOL_LIST: ToolDefinition[] = [
     description: "Reduce PDF size toward a target while keeping text selectable wherever possible.",
     category: "pdf",
     release: 5,
-    status: "planned",
+    status: "available",
     icon: "compress",
   },
   {
@@ -399,7 +399,7 @@ const TOOL_LIST: ToolDefinition[] = [
     description: "Convert PDF pages to JPG or PNG at the resolution you choose.",
     category: "pdf",
     release: 5,
-    status: "planned",
+    status: "available",
     icon: "pdfImage",
   },
   {
@@ -408,7 +408,7 @@ const TOOL_LIST: ToolDefinition[] = [
     description: "Reorder, rotate, delete, duplicate, extract and add blank pages to a PDF.",
     category: "pdf",
     release: 5,
-    status: "planned",
+    status: "available",
     icon: "pages",
   },
   {
@@ -417,7 +417,7 @@ const TOOL_LIST: ToolDefinition[] = [
     description: "Add text, page numbers, watermarks, shapes and signatures to a PDF.",
     category: "pdf",
     release: 5,
-    status: "planned",
+    status: "available",
     icon: "annotate",
   },
   {
@@ -426,7 +426,7 @@ const TOOL_LIST: ToolDefinition[] = [
     description: "Password-protect a PDF or remove a password where you are authorised to do so.",
     category: "pdf",
     release: 5,
-    status: "planned",
+    status: "available",
     icon: "lock",
   },
   {
@@ -435,7 +435,7 @@ const TOOL_LIST: ToolDefinition[] = [
     description: "View PDF metadata and page sizes, and detect blank pages.",
     category: "pdf",
     release: 5,
-    status: "planned",
+    status: "available",
     icon: "info",
   },
 
