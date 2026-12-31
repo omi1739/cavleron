@@ -28,5 +28,7 @@ yarn-error.log*
 # local tooling
 /.scratch
 
-# vendored static assets copied from node_modules by scripts/sync-vendor.mjs
-/public/vendor/
+# Vendored browser assets are committed on purpose: Cloudflare Pages builds with
+# a bare `next build`, which never runs scripts/sync-vendor.mjs, and these files
+# (OpenCV.js, the Tesseract worker/core/language models) must ship with the site.
+# Re-run `npm run build` after upgrading them and commit the refreshed copies.
