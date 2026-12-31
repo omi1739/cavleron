@@ -95,6 +95,18 @@ export const POSTER_SIZES: PosterSizePreset[] = [
   { id: "story", label: "Social story", width: 1080, height: 1920 },
 ];
 
+/** Exact PDF page size (points) for the paper presets, or 96 DPI conversion for custom/social sizes. */
+export function posterPdfPoints(widthPx: number, heightPx: number, presetId?: string): { width: number; height: number } {
+  const portrait = widthPx <= heightPx;
+  if (presetId?.startsWith("a4-")) {
+    return portrait ? { width: 595.28, height: 841.89 } : { width: 841.89, height: 595.28 };
+  }
+  if (presetId?.startsWith("a3-")) {
+    return portrait ? { width: 841.89, height: 1190.55 } : { width: 1190.55, height: 841.89 };
+  }
+  return { width: (widthPx * 72) / 96, height: (heightPx * 72) / 96 };
+}
+
 export const POSTER_LIMITS = {
   MIN_SIZE: 200,
   MAX_SIZE: 4000,
@@ -371,6 +383,40 @@ export function rotationFromCenter(
   const snapped = Math.round(angle / snapDegrees) * snapDegrees;
   if (Math.abs(angle - snapped) <= 4) angle = snapped;
   return Math.round(angle) % 360;
+}
+
+export type PosterHandle = ResizeCorner | "rotate";
+
+/** World positions of the selection handles for an element (in document pixels). */
+export function handlePositions(
+  element: PosterElement,
+  rotateGap = 28,
+): Record<PosterHandle, { x: number; y: number }> {
+  const cx = element.x + element.width / 2;
+  const cy = element.y + element.height / 2;
+  const radians = (element.rotation * Math.PI) / 180;
+  const rotate = (lx: number, ly: number) => ({
+    x: cx + lx * Math.cos(radians) - ly * Math.sin(radians),
+    y: cy + lx * Math.sin(radians) + ly * Math.cos(radians),
+  });
+  const hw = element.width / 2;
+  const hh = element.height / 2;
+  return {
+    nw: rotate(-hw, -hh),
+    ne: rotate(hw, -hh),
+    se: rotate(hw, hh),
+    sw: rotate(-hw, hh),
+    rotate: rotate(0, -hh - rotateGap),
+  };
+}
+
+/** Rotate a world-space delta into the element's local (unrotated) axes. */
+export function toLocalDelta(element: PosterElement, dx: number, dy: number): { dx: number; dy: number } {
+  const radians = (-element.rotation * Math.PI) / 180;
+  return {
+    dx: dx * Math.cos(radians) - dy * Math.sin(radians),
+    dy: dx * Math.sin(radians) + dy * Math.cos(radians),
+  };
 }
 
 /** Move an element in the layer stack. Returns the same array when nothing changes. */

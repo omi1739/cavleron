@@ -28,13 +28,10 @@ export function parsePageRanges(input: string, pageCount: number): ParsedRanges 
 
   for (const token of tokens) {
     const match = /^(\d*)(?:-(\d*))?$/.exec(token);
-    if (!match || (!match[1] && !match[2])) {
+    if (!match || (!match[1] && !match[2] && !token.includes("-"))) {
       return { pages: [], error: `“${token}” is not a page number or range. Use numbers like 1-3, 5.` };
     }
     const hasRange = token.includes("-");
-    if (!hasRange && !match[1]) {
-      return { pages: [], error: `“${token}” is not a page number or range.` };
-    }
     if (hasRange && !match[1] && !match[2]) {
       return { pages: [], error: `“${token}” is missing both page numbers.` };
     }

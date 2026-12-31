@@ -369,7 +369,7 @@ const TOOL_LIST: ToolDefinition[] = [
       "Design seminar, club event, workshop and social media posters with editable templates, shapes, images and QR codes.",
     category: "design",
     release: 4,
-    status: "planned",
+    status: "available",
     icon: "poster",
     keywords: ["poster maker", "event poster", "club poster design"],
   },

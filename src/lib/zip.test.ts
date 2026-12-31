@@ -77,7 +77,7 @@ describe("safeZipName", () => {
   it("strips folders, control characters and unsafe symbols", () => {
     expect(safeZipName("../../etc/passwd")).toBe("_.._etc_passwd");
     expect(safeZipName("a/b\\c.pdf")).toBe("a_b_c.pdf");
-    expect(safeZipName('report:final?"<>|.pdf')).toBe("report_final____.pdf");
+    expect(safeZipName('report:final?"<>|.pdf')).toBe("report_final_____.pdf");
     expect(safeZipName("   ")).toBe("file");
     expect(safeZipName("...", "fallback")).toBe("fallback");
   });

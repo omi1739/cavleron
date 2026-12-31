@@ -6,6 +6,7 @@
  * a plain canvas page by page. Callers await one page at a time to keep memory
  * use predictable and to make progress reporting easy.
  */
+import type { PDFPageProxy } from "pdfjs-dist";
 import { ToolError } from "../errors";
 import { LIMITS } from "../files";
 
@@ -20,14 +21,7 @@ export interface RenderPdfPageOptions {
   isCancelled?: () => boolean;
 }
 
-interface RenderablePage {
-  pageNumber: number;
-  getViewport: (params: { scale: number }) => { width: number; height: number };
-  render: (params: { canvas: HTMLCanvasElement; viewport: unknown; background?: string }) => {
-    cancel: () => void;
-    promise: Promise<void>;
-  };
-}
+type RenderablePage = Pick<PDFPageProxy, "pageNumber" | "getViewport" | "render">;
 
 export function clampDpi(dpi: number): number {
   if (!Number.isFinite(dpi)) return 150;

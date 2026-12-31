@@ -1,11 +1,10 @@
 #!/usr/bin/env node
 /**
- * Releases 1–2 smoke test.
+ * Releases 1–6 smoke test.
  *
  * Serves the exported `out/` folder, drives a real Chrome/Chromium through every
- * Release 1 tool and the Release 2 scanner tools, downloads the results and
- * checks the actual files (dimensions, magic bytes, page counts, rotations,
- * transparency). Run `npm run build` first.
+ * tool, downloads the results and checks the actual files (dimensions, magic
+ * bytes, page counts, rotations, transparency, text). Run `npm run build` first.
  *
  * Usage:
  *   npm run smoke
@@ -48,8 +47,10 @@ const MIME = {
   ".txt": "text/plain; charset=utf-8",
   ".woff": "font/woff",
   ".woff2": "font/woff2",
+  ".ttf": "font/ttf",
+  ".gz": "application/gzip",
+  ".wasm": "application/wasm",
   ".pdf": "application/pdf",
-  ".mjs": "text/javascript; charset=utf-8",
 };
 
 // Mirrors public/_headers (without HTTPS-only upgrade-insecure-requests) so the
@@ -540,6 +541,7 @@ await step("Home, legal pages, SEO files and brand assets respond", async () => 
     "word-counter",
     "case-converter",
     "citation-formatter",
+    "poster-designer",
   ]) {
     assert((await page.locator(`a[href="/${slug}/"]`).count()) >= 1, `home should link to /${slug}/`);
   }
@@ -585,6 +587,7 @@ await step("Home, legal pages, SEO files and brand assets respond", async () => 
     "image-converter",
     "crop-rotate",
     "pdf-merge",
+    "poster-designer",
   ]) {
     const response = await page.goto(`${BASE}/${slug}/`, { waitUntil: "domcontentloaded" });
     assert(response.status() === 200, `/${slug}/ returned ${response.status()}`);
@@ -938,6 +941,137 @@ await step("Merges two PDFs with reorder, rotate and removal; thumbnails render"
   const sizes = pages.map((p) => `${Math.round(p.getWidth())}x${Math.round(p.getHeight())}`);
   assert(JSON.stringify(sizes) === JSON.stringify(["400x600", "400x600", "600x500", "500x700"]), `unexpected order/sizes ${JSON.stringify(sizes)}`);
   tracker.assertClean("pdf merge");
+});
+
+console.log("\nPoster Designer");
+await step("Edits a poster with text, shape, QR and image; drags, resizes, rotates, undoes; exports PNG and A4 PDF", async () => {
+  const page = await openPage();
+  const tracker = trackPageErrors(page);
+  await page.goto(`${BASE}/poster-designer/`, { waitUntil: "load" });
+  const canvas = page.locator('canvas[aria-label="Poster design canvas"]');
+  await canvas.waitFor({ timeout: 20000 });
+  const layersHeading = page.locator("h2", { hasText: /^Layers/ });
+  const layerCount = async () => Number((await layersHeading.innerText()).match(/\((\d+)\)/)?.[1] ?? -1);
+  const initialCount = await layerCount();
+  assert(initialCount >= 4, `default template should have several layers, got ${initialCount}`);
+  await until(
+    async () => {
+      const box = await canvas.evaluate((node) => ({ w: node.width, h: node.height }));
+      return box.w > 100 && box.h > 100;
+    },
+    { message: "poster canvas backing store", timeout: 10000 },
+  );
+
+  // Add a text element and edit its content, font and alignment.
+  await page.getByRole("button", { name: "Text", exact: true }).click();
+  await until(async () => (await layerCount()) === initialCount + 1, { message: "text layer added" });
+  await page.getByLabel("Text content").fill("Smoke Fest 2026");
+  await page.getByRole("group", { name: "Font family" }).getByRole("button", { name: "Bangla", exact: true }).click();
+  await page.getByRole("group", { name: "Text alignment" }).getByRole("button", { name: "Center", exact: true }).click();
+  await page.getByLabel("Layer name").fill("Smoke title");
+
+  // Add a QR code and point it at a real URL.
+  await page.getByRole("button", { name: "QR code", exact: true }).click();
+  await until(async () => (await layerCount()) === initialCount + 2, { message: "QR layer added" });
+  await page.getByLabel("QR content").fill("https://example.com/smoke");
+
+  // Add a rectangle and test keyboard nudging, pointer drag, resize and rotate.
+  await page.getByRole("button", { name: "Rectangle", exact: true }).first().click();
+  await until(async () => (await layerCount()) === initialCount + 3, { message: "rectangle layer added" });
+  const readShape = async () => ({
+    x: Number(await page.getByLabel("X", { exact: true }).inputValue()),
+    y: Number(await page.getByLabel("Y", { exact: true }).inputValue()),
+    w: Number(await page.getByLabel("Width", { exact: true }).inputValue()),
+    h: Number(await page.getByLabel("Height", { exact: true }).inputValue()),
+    rotation: Number(await page.getByLabel("Rotation °", { exact: true }).inputValue()),
+  });
+  const start = await readShape();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Shift+ArrowRight");
+  await until(async () => (await readShape()).x === start.x + 11, { message: "keyboard nudge +11px" });
+
+  const box = await canvas.boundingBox();
+  const docWidth = Number(await page.locator("#poster-width").inputValue());
+  const docHeight = Number(await page.locator("#poster-height").inputValue());
+  const scaleX = box.width / docWidth;
+  const scaleY = box.height / docHeight;
+  const shape = await readShape();
+  const cx = box.x + (shape.x + shape.w / 2) * scaleX;
+  const cy = box.y + (shape.y + shape.h / 2) * scaleY;
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await page.mouse.move(cx + 40, cy + 24, { steps: 6 });
+  await page.mouse.up();
+  await until(async () => (await readShape()).x !== shape.x || (await readShape()).y !== shape.y, {
+    message: "drag moved the rectangle",
+    timeout: 5000,
+  });
+  const moved = await readShape();
+  assert(moved.x > shape.x + 20 && moved.y > shape.y + 5, `drag did not move as expected: ${JSON.stringify(moved)} vs ${JSON.stringify(shape)}`);
+
+  // Resize from the bottom-right corner handle.
+  const seX = box.x + (moved.x + moved.w) * scaleX;
+  const seY = box.y + (moved.y + moved.h) * scaleY;
+  await page.mouse.move(seX, seY);
+  await page.mouse.down();
+  await page.mouse.move(seX + 50, seY + 35, { steps: 6 });
+  await page.mouse.up();
+  await until(async () => (await readShape()).w > moved.w + 20, { message: "corner resize grew width" });
+  const resized = await readShape();
+  assert(resized.h > moved.h + 10, `corner resize should grow height too (${moved.h} → ${resized.h})`);
+
+  // Rotate using the round handle above the shape.
+  const rotateDocX = resized.x + resized.w / 2;
+  const rotateDocY = resized.y - 28 / scaleY;
+  const rotX = box.x + rotateDocX * scaleX;
+  const rotY = box.y + rotateDocY * scaleY;
+  const centreX = box.x + rotateDocX * scaleX;
+  const centreY = box.y + (resized.y + resized.h / 2) * scaleY;
+  await page.mouse.move(rotX, rotY);
+  await page.mouse.down();
+  await page.mouse.move(centreX + 160, centreY, { steps: 8 });
+  await page.mouse.up();
+  await until(async () => (await readShape()).rotation > 10, { message: "rotate handle changed rotation" });
+  const rotated = await readShape();
+  assert(rotated.rotation >= 45 && rotated.rotation <= 135, `rotation should be near 90°, got ${rotated.rotation}`);
+
+  // Undo restores the pre-rotation state; duplicate then delete.
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await until(async () => (await readShape()).rotation === 0, { message: "undo restored rotation" });
+  await page.getByRole("button", { name: "Duplicate selected element" }).click();
+  await until(async () => (await layerCount()) === initialCount + 4, { message: "duplicate layer" });
+  await page.getByRole("button", { name: "Delete selected element" }).click();
+  await until(async () => (await layerCount()) === initialCount + 3, { message: "delete layer" });
+
+  // Add an image from the file input and make sure it becomes a layer.
+  await page.getByLabel("Upload logo or image").setInputFiles(FILES.logo);
+  await until(async () => (await layerCount()) === initialCount + 4, { message: "image layer added" });
+  await page.waitForTimeout(250);
+
+  // Export 1× PNG and verify its real pixel dimensions and that it is not blank.
+  await page.getByRole("group", { name: "Export scale" }).getByRole("button", { name: "1×", exact: true }).click();
+  const pngDl = await downloadByClick(page, page.getByRole("button", { name: "Download poster as PNG" }));
+  assert(pngDl.suggested === "poster.png", `unexpected PNG name ${pngDl.suggested}`);
+  assert(isPng(pngDl.bytes), "poster export is not a PNG");
+  const png = decodePng(pngDl.bytes);
+  assert(png.width === docWidth && png.height === docHeight, `expected ${docWidth}×${docHeight}, got ${png.width}×${png.height}`);
+  let dark = 0;
+  const channels = png.bpp;
+  for (let i = 0; i < png.pixels.length; i += channels) {
+    if (png.pixels[i] < 80 && png.pixels[i + 1] < 80 && png.pixels[i + 2] < 80) dark += 1;
+  }
+  assert(dark > 500, `poster PNG should contain visible artwork, only ${dark} dark pixels`);
+
+  // Export the PDF and check it is one A4 page.
+  await page.getByRole("group", { name: "Export format" }).getByRole("button", { name: "PDF", exact: true }).click();
+  const pdfDl = await downloadByClick(page, page.getByRole("button", { name: "Download poster as PDF" }), 40000);
+  assert(pdfDl.suggested === "poster.pdf", `unexpected PDF name ${pdfDl.suggested}`);
+  const pdf = await PDFDocument.load(pdfDl.bytes);
+  assert(pdf.getPageCount() === 1, `poster PDF should have 1 page, got ${pdf.getPageCount()}`);
+  const pdfSize = pdf.getPage(0).getSize();
+  assert(Math.abs(pdfSize.width - 595.28) < 0.6 && Math.abs(pdfSize.height - 841.89) < 0.6, `poster PDF page size ${pdfSize.width}×${pdfSize.height}`);
+  tracker.assertClean("poster designer");
+  await page.close();
 });
 
 console.log("\nDocument scanner");

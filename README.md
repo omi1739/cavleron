@@ -2,7 +2,7 @@
 
 Free, browser-based photo, PDF and student productivity tools. No account, no watermark, and files are processed on the user's device with Canvas, Web Workers and JavaScript libraries — nothing is uploaded to a server.
 
-Built with Next.js (static export), TypeScript and Tailwind CSS. The project is released in stages; **Release 1 (Core Tools)**, **Release 2 (Document Scanner)** and **Release 3 (Student Productivity)** are complete.
+Built with Next.js (static export), TypeScript and Tailwind CSS. The project is released in stages; **Release 1 (Core Tools)**, **Release 2 (Document Scanner)**, **Release 3 (Student Productivity)** and **Release 4 (Poster Designer)** are complete.
 
 ## What is in Release 1
 
@@ -43,7 +43,15 @@ Scanner types: Document, Book page, Receipt and ID/card, each with its own minim
 
 Local data: cover designs live in IndexedDB (`student-toolkit` → `designs`); exams, deadlines, routine and study plans live in `localStorage` (`student-toolkit.*.v1` keys). All reads are re-validated, and every tool has a clear/delete option. Imported design backups are checked against a strict schema (`src/lib/cover/validate.ts`) — unknown keys, bad colours, oversized/unsafe logos and over-long fields are rejected with a plain message.
 
-Site pages: home (`/`), About, Privacy Policy, Terms, Contact, and a 404 page. Planned tools for Releases 4–6 are listed on the homepage roadmap and are not clickable as working tools yet.
+## What is in Release 4
+
+| Tool | Route | What it does |
+| --- | --- | --- |
+| Poster Designer | `/poster-designer/` | In-browser canvas editor with nine campus templates (event, seminar, club, workshop, programming contest, hackathon, academic, cultural, social), editable text with Manrope / Newsreader / Noto Sans Bengali fonts, rectangles, ellipses, lines, uploaded logos/photos and QR codes; drag to move with snapping and alignment guides, corner-handle resize, rotation handle, layer list with show/hide and reorder, duplicate/delete, undo/redo and keyboard nudging; canvas presets for A4/A3 portrait & landscape, social square, story and custom sizes; PNG/JPG export at 1×/2×/3× and raster PDF export (exact A4/A3 or 96 DPI custom/social page size) with no watermark |
+
+The poster editor is built in-house on the Canvas 2D API (React controls the document state, rendering uses one shared `renderPoster` function so preview and export match). No Konva dependency was needed. QR codes use the MIT-licensed `qrcode-generator` package with UTF-8 (Bangla) support. Poster designs live only in the open browser tab unless downloaded.
+
+Site pages: home (`/`), About, Privacy Policy, Terms, Contact, and a 404 page. Planned tools for Releases 5–6 are listed on the homepage roadmap and are not clickable as working tools yet.
 
 
 ## Getting started
@@ -201,7 +209,8 @@ The project must never require money to build, host or run, and every tool must 
 
 | Release | Need | Free option | Licence |
 | --- | --- | --- | --- |
-| 4 | Poster editor canvas | Konva | MIT |
+| 4 | Poster editor canvas | in-house Canvas 2D editor (no dependency) | — |
+| 4 | QR codes | `qrcode-generator` | MIT |
 | 5 | Split, page manager, annotate, watermarks, page numbers | pdf-lib (already installed) | MIT |
 | 5 | PDF to image | pdfjs-dist (already installed) | Apache-2.0 |
 | 5 | PDF compression | rasterize with pdfjs + rebuild with pdf-lib — no new dependency | — |
@@ -217,7 +226,7 @@ The project must never require money to build, host or run, and every tool must 
 - **Release 1 — Core Tools (done):** the seven tools above plus site pages, validation, downloads, SEO, PWA basics.
 - **Release 2 — Document Scanner (done):** camera capture and gallery import, OpenCV.js edge detection with manual corner correction, perspective correction, filters and shadow reduction, multi-page scanning with reorder/rotate/delete, single-page and multi-page PDF, JPG/PNG export, ID card scanner (one page or two), book/receipt/card scan modes.
 - **Release 3 — Student Productivity (done):** cover page maker (assignment/lab/project) with logo, templates, PNG/A4 PDF export and IndexedDB saving plus import/export backups; CGPA, GPA and attendance calculators; class routine maker and study planner (weekly PNG export); exam countdown; assignment deadline tracker; word counter; text case converter; citation formatter (APA/MLA/IEEE/Harvard/Chicago).
-- **Release 4 — Poster Designer:** Konva editor, templates, layers, snapping, undo/redo, PNG/JPG/PDF export.
+- **Release 4 — Poster Designer (done):** in-house Canvas 2D editor, nine campus templates, text/shape/image/QR elements, layers, snapping and alignment guides, resize/rotate handles, undo/redo, PNG/JPG (1×–3×) and A4/A3/custom PDF export.
 - **Release 5 — Advanced PDF:** split, compress, PDF to image, page manager, annotate/watermark/page numbers, password protect/remove, PDF inspector.
 - **Release 6 — OCR & Utilities:** Bangla + English OCR with lazy-loaded Tesseract.js, text↔PDF/image, QR and barcode generators, metadata/resolution checkers, blank page detector.
 
