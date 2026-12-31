@@ -66,6 +66,31 @@
   }
 }
 
+/* ──────── Dark theme ──────── */
+[data-theme="dark"] {
+  --color-paper: #0a0c0a;
+  --color-paper-deep: #090b09;
+  --color-card: #0f120f;
+  --color-ink: #e8eae9;
+  --color-ink-soft: #a8b2ad;
+  --color-ink-faint: #6e7a72;
+  --color-line: #2a322e;
+  --color-line-strong: #3d4740;
+  --color-brand: #34d399;
+  --color-brand-deep: #10b981;
+  --color-brand-soft: rgba(52, 211, 153, 0.10);
+  --color-accent: #fbbf24;
+  --color-accent-deep: #d97706;
+  --color-accent-soft: rgba(251, 191, 36, 0.10);
+  --color-danger: #f87171;
+  --color-danger-soft: rgba(248, 113, 113, 0.10);
+  --color-ok: #34d399;
+  --color-ok-soft: rgba(52, 211, 153, 0.10);
+
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35), 0 8px 24px -16px rgba(0, 0, 0, 0.45);
+  --shadow-lift: 0 2px 4px rgba(0, 0, 0, 0.3), 0 18px 40px -22px rgba(0, 0, 0, 0.5);
+}
+
 @layer base {
   html {
     scroll-behavior: smooth;
@@ -122,6 +147,30 @@
   input[type="number"]::-webkit-inner-spin-button,
   input[type="number"]::-webkit-outer-spin-button {
     opacity: 0.45;
+  }
+
+  /* Touch-friendly minimum tap targets on mobile */
+  @media (max-width: 768px) {
+    button,
+    [role="button"],
+    a {
+      min-height: 44px;
+      min-width: 44px;
+    }
+    input,
+    select,
+    textarea {
+      min-height: 48px;
+      font-size: 1rem; /* prevents iOS zoom on focus */
+    }
+    .range {
+      height: 2rem;
+    }
+    .range::-webkit-slider-thumb {
+      width: 22px;
+      height: 22px;
+      margin-top: -8px;
+    }
   }
 }
 

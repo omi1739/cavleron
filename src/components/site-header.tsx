@@ -5,12 +5,14 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { cx } from "@/lib/cx";
 import { NAV_LINKS } from "@/lib/site";
+import { useTheme } from "@/lib/theme";
 import { Icon } from "./icons";
 import { Logo } from "./logo";
 
 export function SiteHeader() {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
+  const { resolved, toggle } = useTheme();
 
   useEffect(() => {
     setOpen(false);
@@ -56,6 +58,14 @@ export function SiteHeader() {
             Open a tool
             <Icon name="arrowRight" className="h-4 w-4" />
           </Link>
+          <button
+            type="button"
+            className="ml-2 inline-flex h-9 w-9 items-center justify-center rounded-lg border border-line-strong bg-card text-ink transition-colors hover:bg-paper-deep"
+            aria-label={resolved === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+            onClick={toggle}
+          >
+            <Icon name={resolved === "dark" ? "sun" : "moon"} className="h-4 w-4" />
+          </button>
         </nav>
 
         <button
@@ -94,6 +104,18 @@ export function SiteHeader() {
               Open a tool
               <Icon name="arrowRight" className="h-4 w-4" />
             </Link>
+            <button
+              type="button"
+              className="mt-2 inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-line-strong bg-card text-ink px-4 text-sm font-semibold transition-colors hover:bg-paper-deep"
+              aria-label={resolved === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+              onClick={() => {
+                toggle();
+                setOpen(false);
+              }}
+            >
+              <Icon name={resolved === "dark" ? "sun" : "moon"} className="h-4 w-4" />
+              {resolved === "dark" ? "Light mode" : "Dark mode"}
+            </button>
           </nav>
         </div>
       )}

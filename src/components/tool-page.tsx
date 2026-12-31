@@ -89,7 +89,7 @@ export function ToolPage({
             <Badge>Runs in your browser</Badge>
             <Badge>No watermark</Badge>
           </div>
-          <h1 className="mt-4 font-display text-4xl font-medium tracking-[-0.02em] text-ink sm:text-[3.1rem] sm:leading-[1.05]">
+          <h1 className="mt-4 font-display text-3xl font-medium tracking-[-0.02em] text-ink sm:text-4xl sm:tracking-[-0.03em] sm:leading-[1.05]">
             {tool.name}
           </h1>
           <p className="mt-4 text-base leading-relaxed text-ink-soft sm:text-lg">{tool.description}</p>
