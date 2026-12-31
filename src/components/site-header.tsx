@@ -34,7 +34,7 @@ export function SiteHeader() {
   };
 
   return (
-    <header className="sticky top-0 z-40 border-b border-line/80 bg-paper/90 backdrop-blur-md supports-[backdrop-filter]:bg-paper/80">
+    <header className="sticky top-0 z-40 border-b border-line bg-paper/95">
       <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-4 px-5 sm:px-8">
         <Logo />
 
@@ -44,8 +44,8 @@ export function SiteHeader() {
               key={link.href}
               href={link.href}
               className={cx(
-                "rounded-lg px-3 py-2 text-sm font-semibold transition-colors",
-                isActive(link.href) ? "bg-ink/5 text-ink" : "text-ink-soft hover:bg-ink/5 hover:text-ink",
+                "rounded border border-transparent px-3 py-2 text-sm font-semibold transition-colors",
+                isActive(link.href) ? "bg-ink/5 text-ink border-line" : "text-ink-soft hover:bg-ink/5 hover:text-ink",
               )}
             >
               {link.label}
@@ -53,14 +53,14 @@ export function SiteHeader() {
           ))}
           <Link
             href="/#tools"
-            className="ml-2 inline-flex h-9 items-center gap-1.5 rounded-lg bg-brand px-3.5 text-sm font-semibold text-white shadow-[0_1px_0_rgba(0,0,0,0.14)] transition-colors hover:bg-brand-deep"
+            className="ml-2 inline-flex h-9 items-center gap-1.5 rounded border border-brand bg-brand px-3.5 text-sm font-semibold text-white hover:bg-brand-deep hover:border-brand-deep"
           >
             Open a tool
             <Icon name="arrowRight" className="h-4 w-4" />
           </Link>
           <button
             type="button"
-            className="ml-2 inline-flex h-9 w-9 items-center justify-center rounded-lg border border-line-strong bg-card text-ink transition-colors hover:bg-paper-deep"
+            className="ml-2 inline-flex h-9 w-9 items-center justify-center rounded border border-line-strong bg-card text-ink hover:bg-paper hover:border-line"
             aria-label={resolved === "dark" ? "Switch to light mode" : "Switch to dark mode"}
             onClick={toggle}
           >
@@ -70,7 +70,7 @@ export function SiteHeader() {
 
         <button
           type="button"
-          className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-line-strong bg-card text-ink transition-colors hover:bg-paper-deep md:hidden"
+          className="inline-flex h-10 w-10 items-center justify-center rounded border border-line-strong bg-card text-ink hover:bg-paper hover:border-line md:hidden"
           aria-expanded={open}
           aria-controls="mobile-nav"
           aria-label={open ? "Close menu" : "Open menu"}
@@ -89,8 +89,8 @@ export function SiteHeader() {
                 href={link.href}
                 onClick={() => setOpen(false)}
                 className={cx(
-                  "rounded-lg px-3 py-2.5 text-[15px] font-semibold transition-colors",
-                  isActive(link.href) ? "bg-ink/5 text-ink" : "text-ink-soft hover:bg-ink/5 hover:text-ink",
+                  "rounded border border-transparent px-3 py-2.5 text-[15px] font-semibold transition-colors",
+                  isActive(link.href) ? "bg-ink/5 text-ink border-line" : "text-ink-soft hover:bg-ink/5 hover:text-ink",
                 )}
               >
                 {link.label}
@@ -99,14 +99,14 @@ export function SiteHeader() {
             <Link
               href="/#tools"
               onClick={() => setOpen(false)}
-              className="mt-2 inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-deep"
+              className="mt-2 inline-flex h-11 items-center justify-center gap-2 rounded border border-brand bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-deep hover:border-brand-deep"
             >
               Open a tool
               <Icon name="arrowRight" className="h-4 w-4" />
             </Link>
             <button
               type="button"
-              className="mt-2 inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-line-strong bg-card text-ink px-4 text-sm font-semibold transition-colors hover:bg-paper-deep"
+              className="mt-2 inline-flex h-11 w-full items-center justify-center gap-2 rounded border border-line-strong bg-card text-ink px-4 text-sm font-semibold hover:bg-paper hover:border-line transition-colors"
               aria-label={resolved === "dark" ? "Switch to light mode" : "Switch to dark mode"}
               onClick={() => {
                 toggle();

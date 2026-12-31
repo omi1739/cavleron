@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { breadcrumbSchema, faqSchema, webAppSchema } from "@/lib/seo";
 import { categoryById, getTool, relatedTools } from "@/lib/tools";
+import { BackButton } from "./back-button";
 import { Icon } from "./icons";
 import { JsonLd } from "./json-ld";
 import { ToolCard } from "./tool-card";
@@ -63,16 +64,18 @@ export function ToolPage({
       />
 
       <div className={wide ? "mx-auto w-full max-w-[88rem] px-4 pt-6 sm:px-6 sm:pt-8" : "mx-auto w-full max-w-6xl px-5 pt-6 sm:px-8 sm:pt-8"}>
-        <nav aria-label="Breadcrumb">
+        <BackButton />
+
+        <nav aria-label="Breadcrumb" className="mt-4">
           <ol className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-ink-faint">
             <li>
-              <Link href="/" className="rounded transition-colors hover:text-ink">
+              <Link href="/" className="rounded border border-transparent hover:border-line hover:text-ink">
                 Home
               </Link>
             </li>
             <li aria-hidden="true">/</li>
             <li>
-              <Link href="/#tools" className="rounded transition-colors hover:text-ink">
+              <Link href="/#tools" className="rounded border border-transparent hover:border-line hover:text-ink">
                 {category.shortName}
               </Link>
             </li>
@@ -89,28 +92,28 @@ export function ToolPage({
             <Badge>Runs in your browser</Badge>
             <Badge>No watermark</Badge>
           </div>
-          <h1 className="mt-4 font-display text-3xl font-medium tracking-[-0.02em] text-ink sm:text-4xl sm:tracking-[-0.03em] sm:leading-[1.05]">
+          <h1 className="mt-4 font-display text-3xl font-medium text-ink sm:text-[2.2rem] sm:leading-[1.1]">
             {tool.name}
           </h1>
-          <p className="mt-4 text-base leading-relaxed text-ink-soft sm:text-lg">{tool.description}</p>
+          <p className="mt-3 text-sm leading-relaxed text-ink-soft sm:text-base">{tool.description}</p>
         </header>
 
         <div className="mt-8">{children}</div>
 
-        <section className="mt-16 grid gap-8 lg:grid-cols-[1.55fr_1fr]">
+        <section className="mt-12 grid gap-8 lg:grid-cols-[1.55fr_1fr]">
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-brand">How to use</p>
-            <h2 className="mt-2 font-display text-3xl font-medium tracking-[-0.015em] text-ink">
-              {tool.name} in {steps.length} simple steps
+            <h2 className="mt-2 font-display text-2xl font-medium text-ink">
+              How to use {tool.name}
             </h2>
-            <ol className="mt-6 space-y-5">
+            <ol className="mt-5 space-y-5">
               {steps.map((step, index) => (
                 <li key={step.title} className="flex gap-4">
-                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-brand/25 bg-brand-soft font-mono text-xs font-semibold text-brand-deep">
+                  <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full border border-brand/25 bg-brand-soft font-mono text-xs font-semibold text-brand-deep">
                     {index + 1}
                   </span>
                   <div className="pt-0.5">
-                    <h3 className="text-[15px] font-bold text-ink">{step.title}</h3>
+                    <h3 className="text-[14px] font-bold text-ink">{step.title}</h3>
                     <p className="mt-1 text-sm leading-relaxed text-ink-soft">{step.body}</p>
                   </div>
                 </li>
@@ -118,12 +121,12 @@ export function ToolPage({
             </ol>
           </div>
 
-          <aside className="h-fit rounded-2xl border border-line bg-card p-6 shadow-card">
-            <span className="grid h-11 w-11 place-items-center rounded-xl bg-brand text-white">
+          <aside className="h-fit rounded border border-line bg-card p-5 shadow-card">
+            <span className="grid h-10 w-10 place-items-center rounded-xl bg-brand text-white">
               <Icon name="shield" className="h-5 w-5" />
             </span>
-            <h2 className="mt-4 font-display text-2xl font-semibold tracking-[-0.01em] text-ink">
-              Made for private documents
+            <h2 className="mt-4 font-display text-xl font-semibold text-ink">
+              Private by default
             </h2>
             <ul className="mt-4 space-y-3">
               {TRUST_POINTS.map((point) => (
@@ -144,22 +147,22 @@ export function ToolPage({
         </section>
 
         {faqs.length > 0 && (
-          <section id="faq" className="mt-16">
+          <section id="faq" className="mt-12">
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-brand">Questions</p>
-            <h2 className="mt-2 font-display text-3xl font-medium tracking-[-0.015em] text-ink">
+            <h2 className="mt-2 font-display text-2xl font-medium text-ink">
               {tool.name} FAQ
             </h2>
-            <div className="mt-6 divide-y divide-line overflow-hidden rounded-2xl border border-line bg-card">
+            <div className="mt-5 divide-y divide-line overflow-hidden rounded border border-line bg-card">
               {faqs.map((faq) => (
-                <details key={faq.question} className="group px-5 py-4 sm:px-6">
-                  <summary className="flex list-none items-center justify-between gap-4 rounded text-[15px] font-bold text-ink">
+                <details key={faq.question} className="group px-4 py-3.5 sm:px-5">
+                  <summary className="flex list-none items-center justify-between gap-4 rounded text-[14px] font-bold text-ink">
                     {faq.question}
                     <Icon
                       name="chevronDown"
                       className="h-4 w-4 shrink-0 text-ink-faint transition-transform group-open:rotate-180"
                     />
                   </summary>
-                  <p className="mt-3 max-w-3xl text-sm leading-relaxed text-ink-soft">{faq.answer}</p>
+                  <p className="mt-2 max-w-3xl text-sm leading-relaxed text-ink-soft">{faq.answer}</p>
                 </details>
               ))}
             </div>
@@ -167,11 +170,11 @@ export function ToolPage({
         )}
 
         {related.length > 0 && (
-          <section className="mt-16">
+          <section className="mt-12">
             <div className="flex flex-wrap items-end justify-between gap-3">
               <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-brand">Keep going</p>
-                <h2 className="mt-2 font-display text-3xl font-medium tracking-[-0.015em] text-ink">
+                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-brand">You might also like</p>
+                <h2 className="mt-2 font-display text-2xl font-medium text-ink">
                   Related tools
                 </h2>
               </div>
@@ -183,7 +186,7 @@ export function ToolPage({
                 <Icon name="arrowRight" className="h-4 w-4" />
               </Link>
             </div>
-            <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {related.map((item) => (
                 <ToolCard key={item.slug} tool={item} showCategory />
               ))}

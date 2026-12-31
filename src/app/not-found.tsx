@@ -5,7 +5,7 @@ export default function NotFound() {
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col items-start px-5 py-20 sm:px-8 sm:py-28">
       <p className="font-mono text-xs font-semibold uppercase tracking-[0.2em] text-brand">404 — Page not found</p>
-      <h1 className="mt-4 font-display text-4xl font-medium tracking-[-0.02em] text-ink sm:text-6xl sm:leading-[1.05]">
+      <h1 className="mt-4 font-display text-4xl font-medium text-ink sm:text-6xl sm:leading-[1.05]">
         This page seems to have been left out of the file.
       </h1>
       <p className="mt-5 max-w-xl text-base leading-relaxed text-ink-soft">

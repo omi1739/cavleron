@@ -9,18 +9,18 @@ type ButtonSize = "sm" | "md" | "lg";
 
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
   primary:
-    "bg-brand text-white shadow-[0_1px_0_rgba(0,0,0,0.14)] hover:bg-brand-deep active:translate-y-px",
+    "bg-brand text-white border-brand hover:bg-brand-deep active:bg-brand-deep",
   secondary:
-    "border border-line-strong bg-card text-ink hover:border-ink/35 hover:bg-paper active:translate-y-px",
+    "border border-line-strong bg-card text-ink hover:border-ink/40 hover:bg-paper active:bg-paper-deep/40",
   ghost: "text-ink-soft hover:bg-ink/5 hover:text-ink",
-  danger: "bg-danger text-white hover:bg-[#8f1d16] active:translate-y-px",
-  outline: "border border-brand text-brand hover:bg-brand-soft",
+  danger: "bg-danger text-white border-danger hover:bg-[#8f1d16] active:bg-[#8f1d16]",
+  outline: "border border-brand text-brand hover:bg-brand-soft active:bg-brand-soft",
 };
 
 const BUTTON_SIZES: Record<ButtonSize, string> = {
   sm: "h-8 gap-1.5 px-3 text-xs",
   md: "h-10 gap-2 px-4 text-sm",
-  lg: "h-12 gap-2 px-5 text-[0.95rem]",
+  lg: "h-11 gap-2 px-5 text-sm font-medium",
 };
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -44,7 +44,7 @@ export function Button({
     <button
       type={type}
       className={cx(
-        "inline-flex select-none items-center justify-center whitespace-nowrap rounded-lg font-semibold transition-[background-color,border-color,color,transform] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:pointer-events-none disabled:opacity-55",
+        "inline-flex select-none items-center justify-center whitespace-nowrap rounded border border-transparent font-semibold transition-[background-color,border-color,color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:pointer-events-none disabled:opacity-55",
         BUTTON_VARIANTS[variant],
         BUTTON_SIZES[size],
         className,
@@ -80,9 +80,9 @@ export function IconButton({
       aria-label={label}
       title={label}
       className={cx(
-        "inline-flex shrink-0 items-center justify-center rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:pointer-events-none disabled:opacity-45",
+        "inline-flex shrink-0 items-center justify-center rounded border border-transparent transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:pointer-events-none disabled:opacity-45",
         variant === "ghost" ? "text-ink-soft hover:bg-ink/5 hover:text-ink" : BUTTON_VARIANTS[variant],
-        size === "xs" ? "h-7 w-7 rounded-md" : size === "sm" ? "h-8 w-8" : "h-9 w-9",
+        size === "xs" ? "h-7 w-7" : size === "sm" ? "h-8 w-8" : "h-9 w-9",
         className,
       )}
       {...rest}
@@ -273,7 +273,7 @@ export function Segmented<T extends string>({
       role="group"
       aria-label={ariaLabel}
       className={cx(
-        "inline-flex flex-wrap rounded-lg border border-line-strong bg-paper-deep/70 p-0.5",
+        "inline-flex flex-wrap rounded border border-line-strong bg-card p-0.5",
         className,
       )}
     >
@@ -286,9 +286,9 @@ export function Segmented<T extends string>({
             aria-pressed={active}
             onClick={() => onChange(option.value)}
             className={cx(
-              "inline-flex items-center justify-center gap-1.5 rounded-[6px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand",
+              "inline-flex items-center justify-center gap-1.5 rounded border border-transparent font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand",
               size === "sm" ? "h-7 px-2.5 text-xs" : "h-8 px-3 text-[13px]",
-              active ? "bg-card text-ink shadow-sm" : "text-ink-soft hover:text-ink",
+              active ? "bg-brand text-white border-brand" : "text-ink-soft hover:text-ink hover:bg-ink/5",
             )}
           >
             {option.icon && <Icon name={option.icon} className="h-3.5 w-3.5" />}
@@ -324,7 +324,7 @@ export function Toggle({
         onClick={() => onChange(!checked)}
         className={cx(
           "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand",
-          checked ? "border-brand bg-brand" : "border-line-strong bg-paper-deep",
+          checked ? "border-brand bg-brand" : "border-line-strong bg-card",
         )}
       >
         <span
