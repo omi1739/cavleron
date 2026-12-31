@@ -59,7 +59,7 @@ function makePng(width = 800, height = 600): Uint8Array {
     Uint8Array.from([0, 0, 0]),
     asciiBytes("en"),
     Uint8Array.from([0, 0]),
-    asciiBytes("Unicode ✓ comment"),
+    new TextEncoder().encode("Unicode ✓ comment"),
   );
   return concat(
     signature,

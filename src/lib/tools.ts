@@ -447,7 +447,7 @@ const TOOL_LIST: ToolDefinition[] = [
       "Recognise Bangla and English text from images or scanned PDF pages, review the result and export it.",
     category: "utilities",
     release: 6,
-    status: "planned",
+    status: "available",
     icon: "ocr",
     keywords: ["bangla ocr", "english ocr", "image to text", "pdf text extraction"],
   },
@@ -457,7 +457,7 @@ const TOOL_LIST: ToolDefinition[] = [
     description: "Create QR codes for links, text and contact details after previewing the encoded content.",
     category: "utilities",
     release: 6,
-    status: "planned",
+    status: "available",
     icon: "qr",
   },
   {
@@ -466,7 +466,7 @@ const TOOL_LIST: ToolDefinition[] = [
     description: "Generate common barcode formats and download them as images.",
     category: "utilities",
     release: 6,
-    status: "planned",
+    status: "available",
     icon: "barcode",
   },
   {
@@ -475,7 +475,7 @@ const TOOL_LIST: ToolDefinition[] = [
     description: "Turn notes or documents into a PDF with Bangla and English text support.",
     category: "utilities",
     release: 6,
-    status: "planned",
+    status: "available",
     icon: "file",
   },
   {
@@ -484,7 +484,7 @@ const TOOL_LIST: ToolDefinition[] = [
     description: "Render short notes or quotes as a downloadable image.",
     category: "utilities",
     release: 6,
-    status: "planned",
+    status: "available",
     icon: "image",
   },
   {
@@ -493,7 +493,7 @@ const TOOL_LIST: ToolDefinition[] = [
     description: "Inspect an image's pixel dimensions, format, file size and embedded metadata.",
     category: "utilities",
     release: 6,
-    status: "planned",
+    status: "available",
     icon: "checker",
   },
 ];

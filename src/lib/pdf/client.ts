@@ -13,6 +13,7 @@ import type {
   PdfImagePage,
   PdfWorkerRequest,
   PdfWorkerResponse,
+  TextToPdfPayload,
 } from "./types";
 
 export interface PdfProgress {
@@ -227,4 +228,16 @@ export function annotatePdf(
     if (stamp.kind === "image") transfer.push(stamp.spec.bytes);
   }
   return post((id) => ({ id, type: "annotatePdf", payload }), transfer, onProgress);
+}
+
+/** Build a selectable-text PDF with English and Bangla support inside the PDF worker. */
+export async function createTextPdf(
+  payload: TextToPdfPayload,
+  onProgress?: (progress: PdfProgress) => void,
+): Promise<PdfFileResult & { replacedCharacters: string[] }> {
+  const raw = await postRaw((id) => ({ id, type: "textToPdf", payload }), [], onProgress);
+  return {
+    ...toFileResult(raw),
+    replacedCharacters: raw.replacedCharacters ?? [],
+  };
 }

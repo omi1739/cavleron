@@ -1,4 +1,5 @@
 import type { ImageKind } from "../files";
+import type { TextToPdfOptions } from "../textpdf/layout";
 
 /* ───────────────────────────── Images → PDF ───────────────────────────── */
 
@@ -36,6 +37,8 @@ export interface PdfExportResult {
   size: number;
   /** Several output PDFs from one job (PDF split). Empty buffer when used. */
   files?: PdfFileOutput[];
+  /** Characters replaced with "?" when no available font could draw them (Text to PDF). */
+  replacedCharacters?: string[];
 }
 
 export interface PdfFileOutput {
@@ -240,6 +243,14 @@ export interface AnnotatePdfPayload {
   title?: string;
 }
 
+/* ───────────────────────────── Text → PDF ───────────────────────────── */
+
+export interface TextToPdfPayload {
+  text: string;
+  options: TextToPdfOptions;
+  title?: string;
+}
+
 /* ───────────────────────────── Worker messages ───────────────────────────── */
 
 export type PdfWorkerRequest =
@@ -250,7 +261,8 @@ export type PdfWorkerRequest =
   | { id: number; type: "assemblePdf"; payload: AssemblePdfPayload }
   | { id: number; type: "imagePagesPdf"; payload: ImagePagesPdfPayload }
   | { id: number; type: "optimizePdf"; payload: OptimizePdfPayload }
-  | { id: number; type: "annotatePdf"; payload: AnnotatePdfPayload };
+  | { id: number; type: "annotatePdf"; payload: AnnotatePdfPayload }
+  | { id: number; type: "textToPdf"; payload: TextToPdfPayload };
 
 export type PdfWorkerResponse =
   | { id: number; type: "progress"; value: number; label?: string }

@@ -29,4 +29,7 @@ export const FOOTER_TOOL_LINKS = [
   { href: "/pdf-merge/", label: "PDF Merge" },
   { href: "/crop-rotate/", label: "Crop & Rotate" },
   { href: "/image-converter/", label: "Image Converter" },
+  { href: "/ocr/", label: "OCR (Bangla & English)" },
+  { href: "/qr-code-generator/", label: "QR Code Generator" },
+  { href: "/text-to-pdf/", label: "Text to PDF" },
 ] as const;

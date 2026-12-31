@@ -9,6 +9,7 @@
  */
 import { PDFDocument, StandardFonts, degrees, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { IMAGE_MIME, type ImageKind } from "../lib/files";
+import { MAX_TEXT_PDF_PAGES, isBengaliCodePoint, layoutTextToPages, type TextScript } from "../lib/textpdf/layout";
 import type {
   AnnotatePdfPayload,
   AnnotationStamp,
@@ -27,6 +28,7 @@ import type {
   PdfImageQuality,
   PdfWorkerRequest,
   PdfWorkerResponse,
+  TextToPdfPayload,
 } from "../lib/pdf/types";
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
@@ -779,6 +781,131 @@ function heightFromRatio(imageWidth: number, imageHeight: number, targetWidth: n
   return (targetWidth * imageHeight) / imageWidth;
 }
 
+/* ───────────────────────────── Text → PDF ───────────────────────────── */
+
+const bengaliFontCache = new Map<"regular" | "bold", ArrayBuffer>();
+
+async function loadBengaliFont(bold: boolean): Promise<ArrayBuffer> {
+  const key = bold ? "bold" : "regular";
+  const cached = bengaliFontCache.get(key);
+  if (cached) return cached;
+  const path = bold ? "/fonts/NotoSansBengali-Bold.ttf" : "/fonts/NotoSansBengali-Regular.ttf";
+  const response = await fetch(path);
+  if (!response.ok) {
+    throw new Error("The Bangla font file could not be loaded. Check your connection and try again.");
+  }
+  const buffer = await response.arrayBuffer();
+  bengaliFontCache.set(key, buffer);
+  return buffer;
+}
+
+function containsBengali(text: string): boolean {
+  for (const character of text) {
+    const codePoint = character.codePointAt(0) ?? 0;
+    if (isBengaliCodePoint(codePoint)) return true;
+  }
+  return false;
+}
+
+async function handleTextToPdf(id: number, payload: TextToPdfPayload): Promise<PdfExportResult> {
+  const rawText = payload.text ?? "";
+  if (!rawText.trim()) {
+    throw new Error("Enter or paste some text before creating a PDF.");
+  }
+
+  report(id, 6, "Preparing fonts…");
+  const pdf = await newPdfDocument(payload.title?.trim() || "Document");
+  const needsBengali = containsBengali(rawText);
+
+  const latinFont: PDFFont = await pdf.embedFont(
+    payload.options.bold ? StandardFonts.HelveticaBold : StandardFonts.Helvetica,
+  );
+  const footerFont: PDFFont = await pdf.embedFont(StandardFonts.Helvetica);
+
+  let bengaliFont: PDFFont | null = null;
+  if (needsBengali) {
+    report(id, 14, "Loading Bangla font…");
+    const fontkitModule = await import("@pdf-lib/fontkit");
+    const fontkit = (fontkitModule.default ?? fontkitModule) as Parameters<PDFDocument["registerFontkit"]>[0];
+    pdf.registerFontkit(fontkit);
+    const fontBytes = await loadBengaliFont(payload.options.bold);
+    bengaliFont = await pdf.embedFont(fontBytes, { subset: true });
+  }
+
+  report(id, 26, "Laying out pages…");
+  const measure = (text: string, script: TextScript, size: number): number => {
+    if (!text) return 0;
+    const font = script === "bengali" && bengaliFont ? bengaliFont : latinFont;
+    try {
+      return font.widthOfTextAtSize(text, size);
+    } catch {
+      return text.length * size * 0.55;
+    }
+  };
+
+  const layout = layoutTextToPages(rawText, payload.options, measure);
+  if (layout.pageCount > MAX_TEXT_PDF_PAGES) {
+    throw new Error(
+      `This text needs ${layout.pageCount} pages, which exceeds the ${MAX_TEXT_PDF_PAGES}-page limit. Shorten the text, use a smaller font size or split it into two PDFs.`,
+    );
+  }
+
+  const textColor = rgb(0.09, 0.1, 0.11);
+  const footerColor = rgb(0.42, 0.44, 0.46);
+  const footerSize = Math.max(8, Math.min(10, layout.fontSize * 0.8));
+
+  for (let pageIndex = 0; pageIndex < layout.pages.length; pageIndex += 1) {
+    const page = pdf.addPage([layout.pageWidthPt, layout.pageHeightPt]);
+    const lines = layout.pages[pageIndex];
+
+    for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
+      const runs = lines[lineIndex];
+      if (runs.length === 0) continue;
+      let cursorX = layout.marginPt;
+      const baselineY = layout.pageHeightPt - layout.marginPt - layout.fontSize - lineIndex * layout.lineHeightPt;
+
+      for (const run of runs) {
+        const font = run.script === "bengali" && bengaliFont ? bengaliFont : latinFont;
+        page.drawText(run.text, {
+          x: cursorX,
+          y: baselineY,
+          size: layout.fontSize,
+          font,
+          color: textColor,
+        });
+        cursorX += measure(run.text, run.script, layout.fontSize);
+      }
+    }
+
+    if (payload.options.pageNumbers) {
+      const label = `Page ${pageIndex + 1} of ${layout.pageCount}`;
+      const labelWidth = footerFont.widthOfTextAtSize(label, footerSize);
+      page.drawText(label, {
+        x: (layout.pageWidthPt - labelWidth) / 2,
+        y: Math.max(10, layout.marginPt * 0.5),
+        size: footerSize,
+        font: footerFont,
+        color: footerColor,
+      });
+    }
+
+    report(
+      id,
+      30 + Math.round(((pageIndex + 1) / layout.pages.length) * 60),
+      `Drawing page ${pageIndex + 1} of ${layout.pages.length}…`,
+    );
+  }
+
+  report(id, 94, "Saving PDF…");
+  const saved = await pdf.save();
+  return {
+    buffer: toTransferable(saved),
+    pageCount: layout.pageCount,
+    size: saved.byteLength,
+    replacedCharacters: layout.replacedCharacters,
+  };
+}
+
 /* ───────────────────────────── Message handling ───────────────────────────── */
 
 let queue: Promise<void> = Promise.resolve();
@@ -792,6 +919,7 @@ const ERROR_FALLBACKS: Record<PdfWorkerRequest["type"], string> = {
   imagePagesPdf: "The PDF could not be built from these pages. Try a lower quality setting.",
   optimizePdf: "This PDF could not be re-saved. It may be damaged or encrypted.",
   annotatePdf: "The annotations could not be added. Try removing the last change and try again.",
+  textToPdf: "The PDF could not be created from this text. Try a shorter document or a different font size.",
 };
 
 async function runRequest(request: PdfWorkerRequest): Promise<PdfExportResult> {
@@ -812,6 +940,8 @@ async function runRequest(request: PdfWorkerRequest): Promise<PdfExportResult> {
       return handleOptimizePdf(request.id, request.payload);
     case "annotatePdf":
       return handleAnnotatePdf(request.id, request.payload);
+    case "textToPdf":
+      return handleTextToPdf(request.id, request.payload);
     default:
       throw new Error("Unknown PDF request.");
   }

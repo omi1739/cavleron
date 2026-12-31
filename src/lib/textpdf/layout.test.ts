@@ -43,7 +43,7 @@ describe("sanitizeText", () => {
 
   it("keeps WinAnsi, Bengali, danda and joiners but replaces unsupported characters", () => {
     const result = sanitizeText("Hi café — বাংলা। 😀 中文");
-    expect(result.text).toBe("Hi café – বাংলা। ? ?");
+    expect(result.text).toBe("Hi café – বাংলা। ? ??");
     expect(result.replacedCharacters).toEqual(["😀", "中", "文"]);
   });
 

@@ -2,7 +2,7 @@
 
 Free, browser-based photo, PDF and student productivity tools. No account, no watermark, and files are processed on the user's device with Canvas, Web Workers and JavaScript libraries — nothing is uploaded to a server.
 
-Built with Next.js (static export), TypeScript and Tailwind CSS. The project is released in stages; **Release 1 (Core Tools)**, **Release 2 (Document Scanner)**, **Release 3 (Student Productivity)**, **Release 4 (Poster Designer)** and **Release 5 (Advanced PDF Management)** are complete.
+Built with Next.js (static export), TypeScript and Tailwind CSS. The project is released in stages; **Release 1 (Core Tools)**, **Release 2 (Document Scanner)**, **Release 3 (Student Productivity)**, **Release 4 (Poster Designer)**, **Release 5 (Advanced PDF Management)** and **Release 6 (OCR & Advanced Utilities)** are complete.
 
 ## What is in Release 1
 
@@ -74,7 +74,18 @@ Honest limits and behaviour:
 - **Blank-page detection** is a heuristic: each page is rendered at 36 DPI, downscaled, and pages with under 0.2% non-white pixels are flagged. Photos, scans with speckle or scanned blank pages with noise can be misclassified; the per-page ink percentages are shown so you can judge.
 - **PDF metadata** is read with PDF.js and shown as stored in the file; creation/modification dates are only shown when present.
 
-Site pages: home (`/`), About, Privacy Policy, Terms, Contact, and a 404 page. Planned tools for Release 6 are listed on the homepage roadmap and are not clickable as working tools yet.
+## What is in Release 6
+
+| Tool | Route | What it does |
+| --- | --- | --- |
+| OCR — Image & PDF to Text | `/ocr/` | English, Bangla and mixed OCR for images (JPG/PNG/WebP) and scanned PDFs (up to 25 pages per run) using lazy-loaded local Tesseract.js assets; editable output with copy and `.txt` download |
+| QR Code Generator | `/qr-code-generator/` | Text/URL, Wi-Fi, email and phone QR codes with UTF-8 (Bangla) support, URL-scheme warning, error correction, custom colours, transparent background, PNG (up to 2,048 px) and SVG export |
+| Barcode Generator | `/barcode-generator/` | Code 128, Code 39, EAN-13, EAN-8, UPC-A and ITF-14 with automatic GS1 check-digit calculation, styling controls, SVG and 3× PNG export |
+| Text to PDF | `/text-to-pdf/` | English & Bangla selectable-text PDF generation in the PDF worker (embeds Noto Sans Bengali locally via `@pdf-lib/fontkit`), `.txt`/`.md` import, page size/orientation/margin/typography controls, page numbers and replaced-character warnings |
+| Text to Image | `/text-to-image/` | Render English and Bangla quotes or notices on Canvas with presets (Square, Story, Wide, A4, Custom), themes, font styles, border and PNG/JPG/WebP export |
+| Image Metadata & Resolution Checker | `/image-metadata/` | Local JPG/PNG/WebP header/EXIF/text inspection: dimensions, megapixels, aspect ratio, colour mode, DPI, interactive print-size calculator, GPS privacy warning and JSON export |
+
+Site pages: home (`/`), About, Privacy Policy, Terms, Contact, and a 404 page. All six planned releases are now live.
 
 
 ## Getting started
@@ -264,7 +275,7 @@ The project must never require money to build, host or run, and every tool must 
 - **Release 3 — Student Productivity (done):** cover page maker (assignment/lab/project) with logo, templates, PNG/A4 PDF export and IndexedDB saving plus import/export backups; CGPA, GPA and attendance calculators; class routine maker and study planner (weekly PNG export); exam countdown; assignment deadline tracker; word counter; text case converter; citation formatter (APA/MLA/IEEE/Harvard/Chicago).
 - **Release 4 — Poster Designer (done):** in-house Canvas 2D editor, nine campus templates, text/shape/image/QR elements, layers, snapping and alignment guides, resize/rotate handles, undo/redo, PNG/JPG (1×–3×) and A4/A3/custom PDF export.
 - **Release 5 — Advanced PDF Management (done):** PDF split (selected pages, ranges, every N pages, multi-PDF ZIP), compression (lossless rebuild or rasterize toward a target size with an explicit rasterizing warning), PDF to image (JPG/PNG, page selection, 72–300 DPI, ZIP), page manager (rotate/delete/reorder/duplicate/blank/extract), annotations (text, shapes, images/signatures, page numbers, watermarks with preview), password protection (AES-256, permissions) and authorised unlocked copies, and PDF inspector (metadata, page sizes, blank-page heuristic).
-- **Release 6 — OCR & Utilities (planned):** Bangla + English OCR with lazy-loaded Tesseract.js, text↔PDF/image, QR and barcode generators, metadata/resolution checkers, blank page detector.
+- **Release 6 — OCR & Utilities (done):** Bangla + English OCR with lazy-loaded local Tesseract.js, text to PDF (selectable English & Bangla via `@pdf-lib/fontkit`), text to image, QR code and barcode generators, and image metadata & resolution checker.
 
 ## Credits and licences
 
