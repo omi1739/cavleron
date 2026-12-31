@@ -7,7 +7,7 @@ import { PdfThumbnail } from "@/components/pdf/pdf-thumbnail";
 import { FileDropzone } from "@/components/tool/file-dropzone";
 import { useSinglePdf } from "@/components/pdf/use-single-pdf";
 import { downloadBlob } from "@/lib/download";
-import { getErrorMessage } from "@/lib/errors";
+import { getErrorMessage, ToolError } from "@/lib/errors";
 import { formatBytes, stripExtension } from "@/lib/format";
 import { cancelPdfProcessing, createPdfFromImagePages, optimizePdf } from "@/lib/pdf/client";
 import { canvasToBlob, clampDpi, releaseCanvas, renderPdfPageToCanvas } from "@/lib/pdf/render";
@@ -193,7 +193,8 @@ export function PdfCompressTool() {
         const available = Math.max(0, targetBytes * 0.97 - overheadAllowance);
         perPageBudget = Math.floor(available / pageCount);
         if (perPageBudget < 1200) {
-          throw new Error(
+          throw new ToolError(
+            "target-too-small",
             `A ${formatBytes(targetBytes)} target is too small for ${pageCount} page${pageCount === 1 ? "" : "s"} at ${safeDpi} DPI. Try a lower resolution or a larger target.`,
           );
         }

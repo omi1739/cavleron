@@ -231,6 +231,63 @@ function isJpeg(bytes) {
   return bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
 }
 
+function isPdf(bytes) {
+  return bytes.length > 8 && bytes.subarray(0, 5).toString("latin1") === "%PDF-";
+}
+
+/** Parse the stored (uncompressed) entries written by the app's in-house ZIP writer. */
+function readZip(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const decoder = new TextDecoder();
+  const entries = [];
+  let offset = 0;
+  while (offset + 30 <= bytes.length && view.getUint32(offset, true) === 0x04034b50) {
+    const method = view.getUint16(offset + 8, true);
+    const compSize = view.getUint32(offset + 18, true);
+    const nameLen = view.getUint16(offset + 26, true);
+    const extraLen = view.getUint16(offset + 28, true);
+    const name = decoder.decode(bytes.subarray(offset + 30, offset + 30 + nameLen));
+    assert(method === 0, `ZIP entry ${name} should be stored, got method ${method}`);
+    const dataStart = offset + 30 + nameLen + extraLen;
+    entries.push({ name, data: bytes.subarray(dataStart, dataStart + compSize) });
+    offset = dataStart + compSize;
+  }
+  assert(entries.length > 0, "ZIP archive contained no entries");
+  return entries;
+}
+
+async function openPdfWithPdfJs(bytes, password) {
+  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  return pdfjs.getDocument({
+    data: new Uint8Array(bytes),
+    password,
+    useSystemFonts: false,
+    verbosity: 0,
+  }).promise;
+}
+
+/** Extract the text of every page with PDF.js (runs in Node without a canvas). */
+async function pdfPageTexts(bytes, password) {
+  const doc = await openPdfWithPdfJs(bytes, password);
+  try {
+    const pages = [];
+    for (let pageNumber = 1; pageNumber <= doc.numPages; pageNumber += 1) {
+      const page = await doc.getPage(pageNumber);
+      const content = await page.getTextContent();
+      pages.push(
+        content.items
+          .map((item) => ("str" in item ? item.str : ""))
+          .join("")
+          .replace(/\s+/g, " ")
+          .trim(),
+      );
+    }
+    return pages;
+  } finally {
+    await doc.loadingTask.destroy();
+  }
+}
+
 /* ───────────────────────────── Fixtures ───────────────────────────── */
 
 await rm(WORK, { recursive: true, force: true });
@@ -418,6 +475,7 @@ const FILES = {
   fake: path.join(FIX, "fake.jpg"),
   doc1: path.join(FIX, "doc1.pdf"),
   doc2: path.join(FIX, "doc2.pdf"),
+  insights: path.join(FIX, "insights.pdf"),
   corrupt: path.join(FIX, "corrupt.pdf"),
 };
 await writeFile(FILES.fake, "This is plain text pretending to have a .jpg extension.");
@@ -444,6 +502,27 @@ await makePdf(FILES.doc2, [
   { width: 500, height: 700, label: "Doc2 Page1", color: rgb(0.15, 0.5, 0.3) },
   { width: 600, height: 500, label: "Doc2 Page2", color: rgb(0.2, 0.2, 0.55) },
 ]);
+
+// PDF Inspector fixture: metadata, two A4 pages (second blank) and one Letter landscape page.
+{
+  const pdf = await PDFDocument.create();
+  pdf.setTitle("Insights Demo");
+  pdf.setAuthor("Smoke Tester");
+  pdf.setSubject("Checking metadata");
+  pdf.setCreator("Student Toolkit Smoke");
+  pdf.setProducer("Smoke Producer");
+  pdf.setCreationDate(new Date("2026-01-15T10:30:00Z"));
+  const font = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const first = pdf.addPage([595.28, 841.89]);
+  first.drawRectangle({ x: 40, y: 40, width: 515, height: 760, color: rgb(0.2, 0.4, 0.7) });
+  first.drawText("Report Cover", { x: 70, y: 700, size: 28, font, color: rgb(1, 1, 1) });
+  pdf.addPage([595.28, 841.89]); // deliberately blank
+  const last = pdf.addPage([792, 612]);
+  for (let i = 0; i < 5; i += 1) {
+    last.drawText("Landscape Notes line " + (i + 1), { x: 60, y: 540 - i * 44, size: 24, font, color: rgb(0, 0, 0) });
+  }
+  await writeFile(FILES.insights, await pdf.save());
+}
 
 /* ───────────────────────────── Page helpers ───────────────────────────── */
 
@@ -542,6 +621,13 @@ await step("Home, legal pages, SEO files and brand assets respond", async () => 
     "case-converter",
     "citation-formatter",
     "poster-designer",
+    "pdf-split",
+    "pdf-compress",
+    "pdf-to-image",
+    "pdf-page-manager",
+    "pdf-annotate",
+    "pdf-protect",
+    "pdf-insights",
   ]) {
     assert((await page.locator(`a[href="/${slug}/"]`).count()) >= 1, `home should link to /${slug}/`);
   }
@@ -588,6 +674,13 @@ await step("Home, legal pages, SEO files and brand assets respond", async () => 
     "crop-rotate",
     "pdf-merge",
     "poster-designer",
+    "pdf-split",
+    "pdf-compress",
+    "pdf-to-image",
+    "pdf-page-manager",
+    "pdf-annotate",
+    "pdf-protect",
+    "pdf-insights",
   ]) {
     const response = await page.goto(`${BASE}/${slug}/`, { waitUntil: "domcontentloaded" });
     assert(response.status() === 200, `/${slug}/ returned ${response.status()}`);
@@ -1071,6 +1164,387 @@ await step("Edits a poster with text, shape, QR and image; drags, resizes, rotat
   const pdfSize = pdf.getPage(0).getSize();
   assert(Math.abs(pdfSize.width - 595.28) < 0.6 && Math.abs(pdfSize.height - 841.89) < 0.6, `poster PDF page size ${pdfSize.width}×${pdfSize.height}`);
   tracker.assertClean("poster designer");
+  await page.close();
+});
+
+console.log("\nPDF split");
+await step("Splits a PDF by selected pages, ranges and every page; checks contents and ZIP archives", async () => {
+  const page = await openPage();
+  const tracker = trackPageErrors(page);
+  await page.goto(`${BASE}/pdf-split/`, { waitUntil: "load" });
+  await upload(page, FILES.doc1);
+  await page.getByRole("button", { name: "Page 1 (not selected)" }).waitFor({ timeout: 30000 });
+
+  await page.getByRole("button", { name: "Page 1 (not selected)" }).click();
+  await page.getByRole("button", { name: "Page 3 (not selected)" }).click();
+  await page.getByRole("button", { name: "Extract 2 pages to PDF" }).click();
+  await page.getByRole("heading", { name: "Your PDF is ready" }).waitFor({ timeout: 30000 });
+  const single = await downloadByClick(page, page.getByRole("button", { name: "Download PDF" }));
+  assert(single.suggested === "doc1-selected.pdf", `unexpected split name ${single.suggested}`);
+  assert(isPdf(single.bytes), "selected-pages output is not a PDF");
+  const selectedDoc = await PDFDocument.load(single.bytes);
+  assert(selectedDoc.getPageCount() === 2, `selected split should have 2 pages, got ${selectedDoc.getPageCount()}`);
+  let texts = await pdfPageTexts(single.bytes);
+  assert(
+    texts[0].includes("Doc1 Page1") && texts[1].includes("Doc1 Page3"),
+    `unexpected selected split text ${JSON.stringify(texts)}`,
+  );
+
+  await segment(page, "Split mode", "Page ranges").click();
+  await page.locator("#split-ranges").fill("1-2, 3");
+  await page.getByRole("button", { name: "Split into 2 PDFs" }).click();
+  await page.getByRole("heading", { name: "2 PDFs are ready" }).waitFor({ timeout: 30000 });
+  const zip = await downloadByClick(page, page.getByRole("button", { name: /^Download all \(2\) as ZIP$/ }));
+  assert(zip.suggested === "doc1-split.zip", `unexpected split zip name ${zip.suggested}`);
+  const entries = readZip(zip.bytes);
+  assert(entries.length === 2, `expected 2 zip entries, got ${entries.length}`);
+  const rangeA = await PDFDocument.load(entries[0].data);
+  const rangeB = await PDFDocument.load(entries[1].data);
+  assert(rangeA.getPageCount() === 2 && rangeB.getPageCount() === 1, "range split page counts are wrong");
+  const rangeAText = await pdfPageTexts(entries[0].data);
+  const rangeBText = await pdfPageTexts(entries[1].data);
+  assert(
+    rangeAText[0].includes("Doc1 Page1") && rangeAText[1].includes("Doc1 Page2"),
+    `range A should contain pages 1 and 2, got ${JSON.stringify(rangeAText)}`,
+  );
+  assert(rangeBText[0].includes("Doc1 Page3"), `range B should contain page 3, got ${JSON.stringify(rangeBText)}`);
+
+  await segment(page, "Split mode", "Every N pages").click();
+  await page.getByRole("button", { name: "Split into 3 PDFs" }).click();
+  await page.getByRole("heading", { name: "3 PDFs are ready" }).waitFor({ timeout: 30000 });
+  const zip3 = await downloadByClick(page, page.getByRole("button", { name: /^Download all \(3\) as ZIP$/ }));
+  const each = readZip(zip3.bytes);
+  assert(each.length === 3, `expected 3 single-page PDFs, got ${each.length}`);
+  for (const entry of each) {
+    const eachDoc = await PDFDocument.load(entry.data);
+    assert(eachDoc.getPageCount() === 1, `${entry.name} should have 1 page`);
+  }
+  tracker.assertClean("pdf split");
+  await page.close();
+});
+
+console.log("\nPDF to image");
+await step("Converts selected PDF pages to JPG and PNG at 150 DPI, single and as a ZIP", async () => {
+  const page = await openPage();
+  const tracker = trackPageErrors(page);
+  await page.goto(`${BASE}/pdf-to-image/`, { waitUntil: "load" });
+  await upload(page, FILES.doc1);
+  await page.getByRole("heading", { name: /^Preview/ }).waitFor({ timeout: 30000 });
+  await segment(page, "Pages to convert", "Pages").click();
+  await page.locator("#p2i-range").fill("1, 3");
+  await page.getByRole("button", { name: "Convert 2 pages to JPG" }).click();
+  await page.getByRole("heading", { name: "2 images are ready" }).waitFor({ timeout: 60000 });
+  const zip = await downloadByClick(page, page.getByRole("button", { name: /^Download all \(2\) as ZIP$/ }));
+  assert(zip.suggested === "doc1-images-jpg.zip", `unexpected image zip name ${zip.suggested}`);
+  const entries = readZip(zip.bytes);
+  assert(entries.length === 2, `expected 2 images, got ${entries.length}`);
+  assert(
+    entries[0].name === "doc1-page-01.jpg" && entries[1].name === "doc1-page-03.jpg",
+    `unexpected image names ${entries.map((entry) => entry.name).join(", ")}`,
+  );
+  for (const entry of entries) {
+    assert(isJpeg(entry.data), `${entry.name} is not a JPEG`);
+    const size = jpegSize(entry.data);
+    assert(
+      Math.abs(size.width - 833) <= 1 && Math.abs(size.height - 1250) <= 1,
+      `${entry.name} has unexpected size ${size.width}x${size.height}`,
+    );
+  }
+
+  await segment(page, "Image format", "PNG").click();
+  await page.locator("#p2i-range").fill("2");
+  await page.getByRole("button", { name: "Convert 1 page to PNG" }).click();
+  await page.getByRole("heading", { name: "Your image is ready" }).waitFor({ timeout: 60000 });
+  const pngDl = await downloadByClick(page, page.getByRole("button", { name: "Download image" }));
+  assert(pngDl.suggested === "doc1-page-02.png", `unexpected PNG name ${pngDl.suggested}`);
+  const png = decodePng(pngDl.bytes);
+  assert(
+    Math.abs(png.width - 1250) <= 1 && Math.abs(png.height - 833) <= 1,
+    `rotated PNG size ${png.width}x${png.height} should be 1250x833`,
+  );
+  tracker.assertClean("pdf to image");
+  await page.close();
+});
+
+console.log("\nPDF compression");
+await step("Rebuilds without losing text, then rasterizes to a target size with warning and acknowledgement", async () => {
+  const page = await openPage();
+  const tracker = trackPageErrors(page);
+  await page.goto(`${BASE}/pdf-compress/`, { waitUntil: "load" });
+  await upload(page, FILES.doc1);
+  const losslessButton = page.getByRole("button", { name: "Rebuild PDF without losing quality" });
+  await losslessButton.waitFor({ timeout: 30000 });
+  await losslessButton.click();
+  await page.getByRole("heading", { name: "Compressed PDF is ready" }).waitFor({ timeout: 30000 });
+  const lossless = await downloadByClick(page, page.getByRole("button", { name: "Download compressed PDF" }));
+  assert(lossless.suggested === "doc1-compressed.pdf", `unexpected compressed name ${lossless.suggested}`);
+  const losslessDoc = await PDFDocument.load(lossless.bytes);
+  assert(losslessDoc.getPageCount() === 3, `lossless PDF should have 3 pages, got ${losslessDoc.getPageCount()}`);
+  const losslessTexts = await pdfPageTexts(lossless.bytes);
+  assert(
+    losslessTexts[0].includes("Doc1 Page1") && losslessTexts[2].includes("Doc1 Page3"),
+    `lossless text missing: ${JSON.stringify(losslessTexts)}`,
+  );
+
+  await segment(page, "Compression method", "Rasterize pages").click();
+  const rasterButton = page.getByRole("button", { name: "Rasterize and compress 3 pages" });
+  assert(await rasterButton.isDisabled(), "rasterize button must be disabled before acknowledgement");
+  await page.locator("#compress-ack").check();
+  await page.locator("#compress-dpi").selectOption("72");
+  await page.locator("#compress-target").fill("1");
+  await rasterButton.click();
+  await page.getByText(/target is too small/i).waitFor({ timeout: 10000 });
+  await page.locator("#compress-target").fill("500");
+  await rasterButton.click();
+  await page.getByRole("heading", { name: "Compressed PDF is ready" }).waitFor({ timeout: 60000 });
+  await page.getByText(/Target met:/).waitFor({ timeout: 5000 });
+  const raster = await downloadByClick(page, page.getByRole("button", { name: "Download compressed PDF" }));
+  const rasterDoc = await PDFDocument.load(raster.bytes);
+  assert(rasterDoc.getPageCount() === 3, `raster PDF should have 3 pages, got ${rasterDoc.getPageCount()}`);
+  const sizes = rasterDoc.getPages().map((p) => `${Math.round(p.getWidth())}x${Math.round(p.getHeight())}`);
+  assert(
+    JSON.stringify(sizes) === JSON.stringify(["400x600", "600x400", "400x600"]),
+    `unexpected raster page sizes ${JSON.stringify(sizes)}`,
+  );
+  const rasterTexts = await pdfPageTexts(raster.bytes);
+  assert(
+    rasterTexts.every((text) => text === ""),
+    `raster PDF should not contain selectable text, got ${JSON.stringify(rasterTexts)}`,
+  );
+  tracker.assertClean("pdf compression");
+  await page.close();
+});
+
+console.log("\nPDF page manager");
+await step("Reorders, rotates, duplicates, deletes and adds a blank page; extracts selected pages", async () => {
+  const page = await openPage();
+  const tracker = trackPageErrors(page);
+  await page.goto(`${BASE}/pdf-page-manager/`, { waitUntil: "load" });
+  await upload(page, FILES.doc1);
+  await until(async () => (await page.locator("article").count()) === 3, { message: "3 page cards", timeout: 30000 });
+  await until(
+    async () => /400\D+600 pt/.test(await page.locator("article").first().innerText()),
+    { message: "real page dimensions load", timeout: 15000 },
+  );
+
+  await page.getByRole("button", { name: "Duplicate page 1" }).click();
+  await until(async () => (await page.locator("article").count()) === 4, { message: "duplicate added" });
+  await page.getByRole("button", { name: "Rotate page 2 right" }).click();
+  await page.getByRole("button", { name: "Delete page 3" }).click();
+  await until(async () => (await page.locator("article").count()) === 3, { message: "page deleted" });
+  await page.getByRole("button", { name: "Add blank page" }).click();
+  await until(async () => (await page.locator("article").count()) === 4, { message: "blank page added" });
+  await page.getByRole("button", { name: "Move page 4 earlier" }).click();
+  await page.getByRole("button", { name: "Save PDF (4 pages)" }).click();
+  await page.getByRole("heading", { name: "Your edited PDF is ready" }).waitFor({ timeout: 60000 });
+  const editedDl = await downloadByClick(page, page.getByRole("button", { name: "Download PDF" }));
+  assert(editedDl.suggested === "doc1-edited.pdf", `unexpected edited name ${editedDl.suggested}`);
+  const edited = await PDFDocument.load(editedDl.bytes);
+  assert(edited.getPageCount() === 4, `edited PDF should have 4 pages, got ${edited.getPageCount()}`);
+  const rotations = edited.getPages().map((p) => p.getRotation().angle);
+  assert(
+    JSON.stringify(rotations) === JSON.stringify([0, 90, 0, 0]),
+    `unexpected edited rotations ${JSON.stringify(rotations)}`,
+  );
+  const editedSizes = edited.getPages().map((p) => `${Math.round(p.getWidth())}x${Math.round(p.getHeight())}`);
+  assert(
+    JSON.stringify(editedSizes) === JSON.stringify(["400x600", "400x600", "400x600", "400x600"]),
+    `unexpected edited page sizes ${JSON.stringify(editedSizes)}`,
+  );
+  const editedTexts = await pdfPageTexts(editedDl.bytes);
+  assert(
+    JSON.stringify(editedTexts) === JSON.stringify(["Doc1 Page1", "Doc1 Page1", "", "Doc1 Page3"]),
+    `unexpected edited page contents ${JSON.stringify(editedTexts)}`,
+  );
+
+  await page.getByRole("button", { name: "Reset pages" }).click();
+  await until(async () => (await page.locator("article").count()) === 3, { message: "reset to 3 pages" });
+  await page.locator('input[aria-label="Select page 1 for extraction"]').check();
+  await page.locator('input[aria-label="Select page 3 for extraction"]').check();
+  await page.getByRole("button", { name: "Extract 2 selected pages" }).click();
+  await page.getByRole("heading", { name: "Selected pages extracted" }).waitFor({ timeout: 30000 });
+  const extractDl = await downloadByClick(page, page.getByRole("button", { name: "Download extracted PDF" }));
+  assert(extractDl.suggested === "doc1-extracted.pdf", `unexpected extracted name ${extractDl.suggested}`);
+  const extracted = await PDFDocument.load(extractDl.bytes);
+  assert(extracted.getPageCount() === 2, `extracted PDF should have 2 pages, got ${extracted.getPageCount()}`);
+  const extractedTexts = await pdfPageTexts(extractDl.bytes);
+  assert(
+    extractedTexts[0].includes("Doc1 Page1") && extractedTexts[1].includes("Doc1 Page3"),
+    `unexpected extracted text ${JSON.stringify(extractedTexts)}`,
+  );
+  tracker.assertClean("pdf page manager");
+  await page.close();
+});
+
+console.log("\nPDF annotate");
+await step("Adds watermark, page numbers, text, shapes and a signature image; rejects non-Latin text", async () => {
+  const page = await openPage();
+  const tracker = trackPageErrors(page);
+  await page.goto(`${BASE}/pdf-annotate/`, { waitUntil: "load" });
+  await upload(page, FILES.doc1);
+  await page.locator("#wm-text").waitFor({ timeout: 30000 });
+
+  // Non-Latin annotation text is refused with a clear message.
+  await page.locator("#wm-enabled").click();
+  await page.locator("#wm-text").fill("\u0985");
+  await page.getByRole("button", { name: "Apply annotations" }).click();
+  await page.getByText(/only supports English \/ Latin characters/i).waitFor({ timeout: 10000 });
+  await page.locator("#wm-text").fill("DRAFT SMOKE");
+
+  await segment(page, "Annotation type", "Page numbers").click();
+  await page.locator("#pn-enabled").click();
+
+  await segment(page, "Annotation type", "Text").click();
+  await page.getByRole("button", { name: "Add text annotation" }).click();
+
+  await segment(page, "Annotation type", "Shapes").click();
+  await page.getByRole("button", { name: "Add shape" }).click();
+  await segment(page, "Shape style", "Highlight").click();
+  await page.getByRole("button", { name: "Add shape" }).click();
+
+  await segment(page, "Annotation type", "Image").click();
+  await page.locator("#stamp-image").setInputFiles(FILES.signature);
+  await page.getByText("Selected: signature.png (PNG)").waitFor({ timeout: 10000 });
+  await page.getByRole("button", { name: "Add image to annotations" }).click();
+  await page.getByRole("heading", { name: /Individual annotations \(4\)/ }).waitFor({ timeout: 10000 });
+
+  await page.getByRole("button", { name: "Apply annotations" }).click();
+  await page.getByRole("heading", { name: "Annotated PDF is ready" }).waitFor({ timeout: 60000 });
+  const annotatedDl = await downloadByClick(page, page.getByRole("button", { name: "Download annotated PDF" }));
+  assert(annotatedDl.suggested === "doc1-annotated.pdf", `unexpected annotated name ${annotatedDl.suggested}`);
+  assert(isPdf(annotatedDl.bytes), "annotated output is not a PDF");
+  const annotatedDoc = await PDFDocument.load(annotatedDl.bytes);
+  assert(annotatedDoc.getPageCount() === 3, `annotated PDF should have 3 pages, got ${annotatedDoc.getPageCount()}`);
+  const annotatedRaw = Buffer.from(annotatedDl.bytes).toString("latin1");
+  assert(/\/Subtype\s*\/Image/.test(annotatedRaw), "signature image was not embedded in the PDF");
+  const annotatedTexts = await pdfPageTexts(annotatedDl.bytes);
+  for (let index = 0; index < 3; index += 1) {
+    const text = annotatedTexts[index];
+    assert(/DRAFT\s*SMOKE/.test(text), `page ${index + 1} is missing the watermark: ${JSON.stringify(text)}`);
+    assert(
+      new RegExp(`Page\\s*${index + 1}\\s*of\\s*3`).test(text),
+      `page ${index + 1} is missing its page number: ${JSON.stringify(text)}`,
+    );
+  }
+  assert(/Approved/.test(annotatedTexts[0]), `text annotation missing on page 1: ${JSON.stringify(annotatedTexts[0])}`);
+  tracker.assertClean("pdf annotate");
+  await page.close();
+});
+
+console.log("\nPDF protect");
+await step("Encrypts with AES-256, enforces the password and builds an authorised flattened unlocked copy", async () => {
+  const page = await openPage();
+  const tracker = trackPageErrors(page);
+  await page.goto(`${BASE}/pdf-protect/`, { waitUntil: "load" });
+  await upload(page, FILES.doc1);
+  await page.locator("#protect-password").waitFor({ timeout: 30000 });
+
+  await page.locator("#protect-password").fill("open123");
+  await page.locator("#protect-confirm").fill("open124");
+  await page.getByRole("button", { name: "Protect PDF with password" }).click();
+  await page.getByText("The two passwords do not match.").waitFor({ timeout: 10000 });
+  await page.locator("#protect-confirm").fill("open123");
+  await page.getByRole("button", { name: "Advanced: set a separate owner password" }).click();
+  await page.locator("#protect-owner").fill("owner456");
+  await page.getByRole("button", { name: "Protect PDF with password" }).click();
+  await page.getByRole("heading", { name: "Protected PDF is ready" }).waitFor({ timeout: 30000 });
+  const protectedDl = await downloadByClick(page, page.getByRole("button", { name: "Download doc1-protected.pdf" }));
+  assert(protectedDl.suggested === "doc1-protected.pdf", `unexpected protected name ${protectedDl.suggested}`);
+  assert(isPdf(protectedDl.bytes), "protected file is not a PDF");
+  const raw = Buffer.from(protectedDl.bytes).toString("latin1");
+  assert(/\/CFM\s*\/AESV3\b/.test(raw), "expected the AESV3 (256-bit AES) crypt filter");
+  assert(/\/V\s+5\b/.test(raw) && /\/R\s+5\b/.test(raw), "expected revision-5 encryption dictionary");
+  assert(!/\/AESV2\b/.test(raw), "must not silently downgrade to AES-128");
+
+  let rejected = false;
+  try {
+    await openPdfWithPdfJs(protectedDl.bytes);
+  } catch (error) {
+    rejected = error?.name === "PasswordException";
+  }
+  assert(rejected, "protected PDF opened without a password");
+  rejected = false;
+  try {
+    await openPdfWithPdfJs(protectedDl.bytes, "wrongpass");
+  } catch (error) {
+    rejected = error?.name === "PasswordException";
+  }
+  assert(rejected, "protected PDF opened with the wrong password");
+  const locked = await openPdfWithPdfJs(protectedDl.bytes, "open123");
+  assert(locked.numPages === 3, `protected PDF should have 3 pages, got ${locked.numPages}`);
+  const perms = await locked.getPermissions();
+  assert(perms.has(4) && perms.has(32), `expected printing and annotation permissions, got ${[...perms]}`);
+  assert(
+    !perms.has(8) && !perms.has(16) && !perms.has(1024),
+    `editing, copying and assembly should be blocked, got ${[...perms]}`,
+  );
+  const lockedPage = await locked.getPage(1);
+  const lockedText = (await lockedPage.getTextContent()).items
+    .map((item) => ("str" in item ? item.str : ""))
+    .join("");
+  assert(lockedText.includes("Doc1 Page1"), `protected PDF text could not be decrypted: ${lockedText}`);
+  await locked.loadingTask.destroy();
+
+  // Unlock copy flow using the protected download as input (saved under a clean name).
+  const protectedFixture = path.join(FIX, "doc1-protected.pdf");
+  await writeFile(protectedFixture, protectedDl.bytes);
+  await segment(page, "Protection action", "Remove a password (unlock copy)").click();
+  await upload(page, protectedFixture);
+  await page.locator("#unlock-password").waitFor({ timeout: 30000 });
+  const unlockButton = page.getByRole("button", { name: "Remove password and build unlocked copy" });
+  assert(await unlockButton.isDisabled(), "unlock must require the authorisation checkbox");
+  await page.locator("#unlock-authorized").check();
+  await page.locator("#unlock-password").fill("wrongpass");
+  await unlockButton.click();
+  await page.getByText(/did not unlock this PDF/i).waitFor({ timeout: 30000 });
+  await page.locator("#unlock-password").fill("open123");
+  await unlockButton.click();
+  await page.getByRole("heading", { name: "Unlocked copy is ready" }).waitFor({ timeout: 90000 });
+  const unlockedDl = await downloadByClick(page, page.getByRole("button", { name: "Download doc1-protected-unlocked.pdf" }), 60000);
+  assert(unlockedDl.suggested === "doc1-protected-unlocked.pdf", `unexpected unlocked name ${unlockedDl.suggested}`);
+  const unlockedRaw = Buffer.from(unlockedDl.bytes).toString("latin1");
+  assert(!/\/Encrypt\b/.test(unlockedRaw), "unlocked copy should not be encrypted");
+  const unlockedDoc = await PDFDocument.load(unlockedDl.bytes);
+  assert(unlockedDoc.getPageCount() === 3, `unlocked copy should have 3 pages, got ${unlockedDoc.getPageCount()}`);
+  const unlockedTexts = await pdfPageTexts(unlockedDl.bytes);
+  assert(
+    unlockedTexts.every((text) => text === ""),
+    `unlocked copy should be flattened without selectable text, got ${JSON.stringify(unlockedTexts)}`,
+  );
+  tracker.assertClean("pdf protect");
+  await page.close();
+});
+
+console.log("\nPDF insights");
+await step("Reads metadata and page sizes, and flags the blank page in a mixed-size PDF", async () => {
+  const page = await openPage();
+  const tracker = trackPageErrors(page);
+  await page.goto(`${BASE}/pdf-insights/`, { waitUntil: "load" });
+  await upload(page, FILES.insights);
+  await page.getByRole("heading", { name: "Document metadata" }).waitFor({ timeout: 30000 });
+  await page.getByText("Insights Demo", { exact: true }).waitFor({ timeout: 15000 });
+  await page.getByText("Smoke Tester", { exact: true }).waitFor({ timeout: 15000 });
+  await page.getByText("Checking metadata", { exact: true }).waitFor({ timeout: 15000 });
+  assert((await page.getByText("PDF 1.7", { exact: true }).count()) >= 1, "PDF version badge missing");
+  await page.getByText("2 different page sizes").waitFor({ timeout: 15000 });
+
+  await until(async () => (await page.locator("tbody tr").count()) === 3, { message: "3 page rows", timeout: 15000 });
+  const rows = page.locator("tbody tr");
+  const row1 = await rows.nth(0).innerText();
+  const row2 = await rows.nth(1).innerText();
+  const row3 = await rows.nth(2).innerText();
+  assert(/A4/.test(row1) && /Portrait/.test(row1) && /595\.28 .*841\.89 pt/.test(row1), `unexpected row 1: ${row1}`);
+  assert(/A4/.test(row2) && /Portrait/.test(row2), `unexpected row 2: ${row2}`);
+  assert(/Letter/.test(row3) && /Landscape/.test(row3) && /792 .* 612 pt/.test(row3), `unexpected row 3: ${row3}`);
+  assert(/210 .* 297 mm/.test(row1), `row 1 should show millimetres: ${row1}`);
+  assert(/0\u00b0/.test(row1), `row 1 should show stored rotation: ${row1}`);
+
+  await page.getByRole("button", { name: "Scan for blank pages" }).click();
+  await page.getByText(/1 page looks blank:\s*2/).waitFor({ timeout: 60000 });
+  assert((await page.getByText("0.000% ink").count()) >= 1, "blank page should report 0.000% ink");
+  await page.getByText("Show ink coverage for all pages").click();
+  assert((await page.locator("details li").count()) === 3, "coverage details should list all 3 pages");
+  tracker.assertClean("pdf insights");
   await page.close();
 });
 

@@ -7,7 +7,7 @@ import { PdfThumbnail } from "@/components/pdf/pdf-thumbnail";
 import { FileDropzone } from "@/components/tool/file-dropzone";
 import { useSinglePdf } from "@/components/pdf/use-single-pdf";
 import { downloadBlob } from "@/lib/download";
-import { getErrorMessage } from "@/lib/errors";
+import { getErrorMessage, ToolError } from "@/lib/errors";
 import { formatBytes, stripExtension } from "@/lib/format";
 import { inspectImage, validateImageFile } from "@/lib/files";
 import { cancelPdfProcessing, annotatePdf } from "@/lib/pdf/client";
@@ -287,7 +287,7 @@ export function PdfAnnotateTool() {
         label: "signature or image",
       });
       if (validated.kind !== "jpeg" && validated.kind !== "png") {
-        throw new Error("Choose a PNG or JPG image for annotations.");
+        throw new ToolError("unsupported-image", "Choose a PNG or JPG image for annotations.");
       }
       await inspectImage(file, validated.kind);
       setImageFile({ file, kind: validated.kind, name: validated.name });

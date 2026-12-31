@@ -441,6 +441,7 @@ export function PdfPageManagerTool() {
                   <div className="mt-1.5 flex items-center justify-between gap-1">
                     <span className="truncate pl-1 text-[11px] font-medium text-ink-soft">
                       {item.sourceIndex === null ? "Blank" : `Source p.${item.sourceIndex + 1}`}
+                      {` · ${Math.round(item.widthPt)}×${Math.round(item.heightPt)} pt`}
                       {item.rotation ? ` · ${item.rotation}°` : ""}
                     </span>
                     <div className="flex items-center">

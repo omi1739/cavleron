@@ -2,7 +2,7 @@
 /**
  * PDF protection worker.
  *
- * Uses `pdf-lib-plus-encrypt` (MIT) to write AES encryption into a PDF.
+ * Uses `pdf-lib-plus-encrypt` (MIT) to write 256-bit AES (revision 5) encryption into a PDF.
  * It only encrypts — opening an existing encrypted PDF with a password is
  * handled in the PDF Protect tool via PDF.js, so this worker is loaded lazily
  * only when the user presses "Protect PDF".
@@ -47,13 +47,20 @@ async function handle(id: number, payload: ProtectPdfPayload): Promise<void> {
 
     const permissions = payload.permissions;
     report(id, 35, "Encrypting with AES…");
+    // pdf-lib-plus-encrypt 1.1.0 ignores a `pdfVersion` option passed to encrypt():
+    // it overwrites it with the document header version ("1.7"), which selects the
+    // revision-4 handler (128-bit AES / AESV2). The security setup only upgrades to
+    // revision 5 (256-bit AES / AESV3) when it sees "1.7ext3", so report that version
+    // from the header during encryption. The header itself still serialises as
+    // "%PDF-1.7" because it is written from its stored major/minor fields.
+    const context = (pdf as unknown as { context: { header: { getVersion: () => string } } }).context;
+    const header = context.header;
+    const originalGetVersion = header.getVersion.bind(header);
+    header.getVersion = () => "1.7ext3";
     try {
       await pdf.encrypt({
         userPassword: payload.userPassword,
         ownerPassword: payload.ownerPassword && payload.ownerPassword.length > 0 ? payload.ownerPassword : payload.userPassword,
-        // "1.7ext3" selects the revision-5 handler with 256-bit AES (AESV3).
-        // Without this the library defaults to legacy 40-bit RC4, which is not safe.
-        pdfVersion: "1.7ext3",
         permissions: {
           printing: permissions.printing,
           copying: permissions.copying,
@@ -67,6 +74,8 @@ async function handle(id: number, payload: ProtectPdfPayload): Promise<void> {
     } catch (error) {
       const message = error instanceof Error ? error.message : "";
       throw new Error(message || "The PDF could not be encrypted. Try a shorter password.");
+    } finally {
+      header.getVersion = originalGetVersion;
     }
 
     report(id, 78, "Saving protected PDF…");

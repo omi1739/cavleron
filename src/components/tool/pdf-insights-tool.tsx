@@ -6,7 +6,7 @@ import { Icon } from "@/components/icons";
 import { FileDropzone } from "@/components/tool/file-dropzone";
 import { useSinglePdf } from "@/components/pdf/use-single-pdf";
 import { formatBytes } from "@/lib/format";
-import { getErrorMessage } from "@/lib/errors";
+import { getErrorMessage, ToolError } from "@/lib/errors";
 import {
   BLANK_COVERAGE_THRESHOLD,
   computeInkStats,
@@ -264,7 +264,7 @@ export function PdfInsightsTool() {
           analysis.width = Math.max(1, Math.round(rendered.width * ratio));
           analysis.height = Math.max(1, Math.round(rendered.height * ratio));
           const ctx = analysis.getContext("2d", { willReadFrequently: true });
-          if (!ctx) throw new Error("Your browser could not prepare the page analysis canvas.");
+          if (!ctx) throw new ToolError("no-canvas", "Your browser could not prepare the page analysis canvas.");
           ctx.fillStyle = "#ffffff";
           ctx.fillRect(0, 0, analysis.width, analysis.height);
           ctx.drawImage(rendered, 0, 0, analysis.width, analysis.height);
@@ -461,7 +461,7 @@ export function PdfInsightsTool() {
             ) : (
               <div className="rounded-xl border border-accent/40 bg-accent-soft/70 px-3.5 py-3">
                 <p className="text-xs font-bold text-accent-deep">
-                  {blankPages.length} page{blankPages.length === 1 ? "" : "s"} look blank:{" "}
+                  {blankPages.length} page{blankPages.length === 1 ? "" : "s"} {blankPages.length === 1 ? "looks" : "look"} blank:{" "}
                   {blankPages.map((finding) => finding.pageNumber).join(", ")}
                 </p>
                 <ul className="mt-2 grid gap-1 sm:grid-cols-2">
