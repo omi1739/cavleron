@@ -27,6 +27,12 @@ interface InspectedFile {
 
 const DPI_PRESETS = [72, 96, 150, 300] as const;
 
+/** DPI is only meaningful in a sane range — EXIF can store values like 65535. */
+function clampDpi(value: number): number {
+  if (!Number.isFinite(value)) return 72;
+  return Math.min(2400, Math.max(1, Math.round(value)));
+}
+
 export function ImageMetadataTool() {
   const [file, setFile] = useState<File | null>(null);
   const [result, setResult] = useState<InspectedFile | null>(null);
@@ -52,7 +58,7 @@ export function ImageMetadataTool() {
         lastModified: selected.lastModified,
         report,
       });
-      if (report.dpiX && report.dpiX > 0) setCustomDpi(Math.round(report.dpiX));
+      if (report.dpiX && report.dpiX > 0) setCustomDpi(clampDpi(Math.round(report.dpiX)));
     } catch (err) {
       setFile(null);
       setError(getErrorMessage(err, "This image could not be inspected. Try a JPG, PNG or WebP file."));
@@ -188,7 +194,7 @@ export function ImageMetadataTool() {
                       min={1}
                       max={2400}
                       value={customDpi}
-                      onChange={(event) => setCustomDpi(Math.max(1, Number(event.target.value) || 72))}
+                      onChange={(event) => setCustomDpi(clampDpi(Number(event.target.value) || 72))}
                       className="h-9 w-full rounded-lg border border-line-strong bg-paper px-3 text-sm tabular-nums text-ink outline-none focus:border-brand"
                     />
                   </Field>

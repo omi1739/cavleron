@@ -72,7 +72,7 @@ export function ToolDirectory() {
             </button>
           ) : (
             <h2 className="font-display text-2xl font-bold tracking-[-0.02em] text-ink">
-              {normalizedQuery ? "Search results" : "Choose a category"}
+              {normalizedQuery ? "Search results" : "All tools"}
             </h2>
           )}
         </div>
@@ -157,37 +157,40 @@ export function ToolDirectory() {
           </div>
         </div>
       ) : (
-        /* 3. Clean category options grid (default homepage view) */
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
+        /* 3. Default homepage view: every available tool, grouped by category,
+           so each tool page is reachable (and indexable) from the home page. */
+        <div className="space-y-9">
           {categoryGroups.map(({ category, tools }) => (
-            <button
-              key={category.id}
-              type="button"
-              onClick={() => setSelectedCategory(category.id)}
-              className="group flex h-full flex-col rounded-xl border border-line bg-card p-5 text-left shadow-card transition-[border-color,box-shadow] duration-150 hover:border-brand/50 hover:shadow-lift focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-            >
-              <div className="flex w-full items-center justify-between gap-3">
-                <Icon name={CATEGORY_ICON[category.id]} className="h-6 w-6 text-brand" />
-                <span className="text-xs font-medium tabular-nums text-ink-faint">
-                  {tools.length} {tools.length === 1 ? "tool" : "tools"}
-                </span>
+            <section key={category.id} aria-label={category.name}>
+              <div className="flex flex-col gap-2 border-b border-line pb-3 sm:flex-row sm:items-baseline sm:justify-between">
+                <div className="flex items-center gap-2.5">
+                  <Icon name={CATEGORY_ICON[category.id]} className="h-5 w-5 text-brand" />
+                  <h3 className="font-display text-2xl font-bold tracking-[-0.02em] text-ink">
+                    {category.name}
+                  </h3>
+                  <span className="text-xs font-medium tabular-nums text-ink-faint">
+                    {tools.length} {tools.length === 1 ? "tool" : "tools"}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+                  <p className="text-sm text-ink-faint">{category.tagline}</p>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCategory(category.id)}
+                    className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand hover:underline"
+                  >
+                    Show only this category
+                    <Icon name="arrowRight" className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
 
-              <h3 className="mt-4 font-display text-lg font-semibold leading-snug tracking-[-0.01em] text-ink group-hover:text-brand-deep">
-                {category.name}
-              </h3>
-              <p className="mt-1.5 flex-1 text-sm leading-relaxed text-ink-soft">
-                {category.tagline}
-              </p>
-
-              <span className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-brand">
-                Open category
-                <Icon
-                  name="arrowRight"
-                  className="h-4 w-4 transition-transform group-hover:translate-x-0.5"
-                />
-              </span>
-            </button>
+              <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
+                {tools.map((tool) => (
+                  <ToolCard key={tool.slug} tool={tool} />
+                ))}
+              </div>
+            </section>
           ))}
         </div>
       )}

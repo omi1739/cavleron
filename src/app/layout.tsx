@@ -6,6 +6,12 @@ import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { siteConfig } from "@/lib/site";
 
+/**
+ * Applies the stored (or system) theme before the first paint so dark-mode
+ * users never see a white flash. Kept in sync with src/lib/theme.ts.
+ */
+const THEME_INIT_SCRIPT = `(function(){try{var v=localStorage.getItem("student-toolkit-theme");var t=(v==="light"||v==="dark")?v:(window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.dataset.theme=t;}catch(e){}})();`;
+
 const manrope = Manrope({
   subsets: ["latin"],
   variable: "--font-manrope",
@@ -110,6 +116,8 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       suppressHydrationWarning
     >
       <body className="flex min-h-screen flex-col">
+        {/* Runs while the document parses (before first paint) to avoid a light-theme flash. */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         <a
           href="#main-content"
           className="sr-only rounded-lg bg-ink px-4 py-2 text-sm font-semibold text-white focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60]"

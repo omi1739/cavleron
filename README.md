@@ -105,7 +105,6 @@ npm run dev        # http://localhost:3000
 | `npm run typecheck` | TypeScript check without emitting files |
 | `npm run test` | Unit tests (Vitest) for pure helpers |
 | `npm run smoke` | End-to-end checks against the exported `out/` folder in real Chrome (run `npm run build` first) |
-| `npm run lint` | Not configured yet — add ESLint before Release 3 if desired |
 
 `out/` is a plain static site: every route is emitted as `<route>/index.html`, so it can be hosted on Cloudflare Pages, Netlify, GitHub Pages, an S3 bucket or any static web server. No Node server is needed in production.
 
@@ -172,7 +171,7 @@ public/
 scripts/
   sync-vendor.mjs      Copy the PDF.js legacy worker and OpenCV.js into public/ before building
   fix-export-paths.mjs Flatten Next.js segment prefetch files on Windows
-  smoke.mjs            Headless-Chrome end-to-end checks for every Release 1–5 tool
+  smoke.mjs            Headless-Chrome end-to-end checks for every Release 1–6 tool
 ```
 
 ### How a tool processes a file
@@ -184,7 +183,7 @@ scripts/
 5. For the scanner (Release 2), `src/lib/scanner/client.ts` sends the photo to `src/workers/scanner.worker.ts`. `detectDocumentQuad()` loads OpenCV.js via `importScripts("/vendor/opencv.js")` inside that worker (first scan only), grayscales, blurs, runs Canny + `findContours` + `approxPolyDP` and returns the largest usable four-corner outline as normalised coordinates, or an inset fallback with a warning. `renderScanPage()` warps the chosen quad with a backward-mapped bilinear homography (`src/lib/scanner/warp.ts`), applies the filter chain (`src/lib/scanner/enhance.ts` — adaptive shadow removal, levels, Otsu black & white, unsharp mask), rotates by 90° steps and encodes the page. `cancelScanProcessing()` terminates the worker, which frees the OpenCV module's memory.
 6. ID card PDFs and scanned pages reuse the same pdf-lib worker (`idCardPdf` message), so PDF creation stays off the main thread.
 
-### Limits (Releases 1–5)
+### Limits (Releases 1–6)
 
 | Limit | Value |
 | --- | --- |
@@ -200,13 +199,14 @@ scripts/
 | PDF to image resolution | 72–300 DPI |
 | Scanned pages per session | 30 |
 | Scanned page resolution | rectified then capped at 2,400 px on the longest side |
+| OCR PDF pages per run | 25 pages (rendered at 200 DPI) |
 
 Password-protected PDFs cannot be opened in tools that do not ask for a password (merge, split, page manager, annotate, compress, PDF to image, inspector): those tools explain that the file is encrypted and point to PDF Protect to unlock a copy you are authorised to open. HEIC/HEIF photos are not supported; export them as JPG first. Edge detection runs on a 1,024 px copy; the corner editor still maps to the full-resolution photo. Release 5 annotations use the PDF standard Helvetica fonts (Latin characters only). Raster compression and blank-page detection are lossy/heuristic — see the notes in the Release 5 section.
 
 ## Testing
 
 ```bash
-npm run test        # Vitest unit tests for pure helpers (179 tests)
+npm run test        # Vitest unit tests for pure helpers (206 tests)
 npm run typecheck
 npm run build
 npm run smoke       # 26 end-to-end checks in real Chrome against out/
@@ -228,15 +228,15 @@ Unit tests cover byte sniffing (`src/lib/files.ts`), formatting/parsing helpers 
 
 The project must never require money to build, host or run, and every tool must stay free for its users. This is a development rule for all current and future releases.
 
-**Verified for Releases 1–5**
+**Verified for Releases 1–6**
 
-- Every dependency is **MIT or Apache-2.0** — Next.js, React, Tailwind CSS, pdf-lib, pdf-lib-plus-encrypt, @pdf-lib/fontkit, pdfjs-dist, @techstark/opencv-js, qrcode-generator, TypeScript, Vitest and playwright-core. No paid, "pro", trial or commercially licensed package is installed.
+- Every dependency is **MIT or Apache-2.0** — Next.js, React, Tailwind CSS, pdf-lib, pdf-lib-plus-encrypt, @pdf-lib/fontkit, pdfjs-dist, @techstark/opencv-js, qrcode-generator, jsbarcode, tesseract.js, TypeScript, Vitest and playwright-core. No paid, "pro", trial or commercially licensed package is installed.
 - **No paid API, cloud service, CDN or tracking script** is used at runtime. All processing runs in the browser; the only URLs in the app source are schema.org identifiers, the site's own address and the SVG namespace.
 - Fonts (Manrope, Newsreader, Noto Sans Bengali) are fetched once **at build time** by `next/font` and self-hosted under the SIL Open Font License. OpenCV.js, the PDF.js worker and the Tesseract.js worker/core/language files are copied out of `node_modules` into `public/` by `scripts/sync-vendor.mjs`.
 - Icons, brand images and cover templates are **original to the project** — no paid stock assets or template marketplaces.
 - Hosting is a plain static export that fits the **free tiers** of Cloudflare Pages / Netlify / GitHub Pages — no server, database or paid plan. The default `student-toolkit.pages.dev` address is free; a custom domain is optional and not required.
 
-**Already in use for Releases 4–5 (all free and open-source)**
+**Already in use for Releases 4–6 (all free and open-source)**
 
 | Release | Need | Option used | Licence |
 | --- | --- | --- | --- |
@@ -247,7 +247,7 @@ The project must never require money to build, host or run, and every tool must 
 | 5 | PDF compression | rasterize with pdfjs + rebuild with pdf-lib — no new dependency | — |
 | 5 | Password protection | `pdf-lib-plus-encrypt` (pin the PDF version in the worker so AES-256 is emitted) | MIT |
 
-**Planned choices for the remaining release (free and open-source; confirmed at build time before anything is installed)**
+**Release 6 choices (already in use; free and open-source)**
 
 | Release | Need | Free option | Licence |
 | --- | --- | --- | --- |

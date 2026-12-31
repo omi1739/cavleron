@@ -4,14 +4,14 @@ import { useState } from "react";
 import { Alert, Button, Field, IconButton } from "@/components/ui";
 import { downloadBlob } from "@/lib/download";
 import { useLocalStorageState } from "@/lib/hooks/use-local-storage";
-import { DAY_NAMES, isListOf, isRoutineEntry, newEntryId, type RoutineEntry } from "@/lib/study/planner";
+import { DAY_NAMES, isListOf, isRoutineEntry, MAX_SAVED_ITEMS, newEntryId, type RoutineEntry } from "@/lib/study/planner";
 import { drawWeeklyPng } from "@/lib/study/weekly-image";
 
 const STORAGE_KEY = "student-toolkit.routine.v1";
 const isRoutineList = isListOf(isRoutineEntry);
 
 export function RoutineMakerTool() {
-  const [entries, setEntries] = useLocalStorageState<RoutineEntry[]>(STORAGE_KEY, [], isRoutineList);
+  const [entries, setEntries, , storageFailed] = useLocalStorageState<RoutineEntry[]>(STORAGE_KEY, [], isRoutineList);
   const [day, setDay] = useState(0);
   const [start, setStart] = useState("09:00");
   const [end, setEnd] = useState("10:20");
@@ -27,6 +27,10 @@ export function RoutineMakerTool() {
     }
     if (end && start && end <= start) {
       setError("The end time should be after the start time.");
+      return;
+    }
+    if (entries.length >= MAX_SAVED_ITEMS) {
+      setError(`You can save up to ${MAX_SAVED_ITEMS} classes on this device. Delete an old one to add another.`);
       return;
     }
     setError(null);
@@ -68,6 +72,12 @@ export function RoutineMakerTool() {
   return (
     <div className="space-y-4">
       {error && <Alert tone="error">{error}</Alert>}
+      {storageFailed && (
+        <Alert tone="warning" title="This browser is not saving your routine">
+          Local storage is blocked (usually private browsing or a full disk), so your timetable disappears when this
+          tab closes. Keep the tab open, or export the PNG somewhere safe.
+        </Alert>
+      )}
       <section className="rounded-3xl border border-line bg-card p-4 shadow-card sm:p-6">
         <h2 className="font-display text-xl font-semibold text-ink">Add a class</h2>
         <div className="mt-4 grid gap-4 sm:grid-cols-6">
@@ -87,13 +97,13 @@ export function RoutineMakerTool() {
             <input id="rt-end" className="input-base" type="time" value={end} onChange={(e) => setEnd(e.target.value)} />
           </Field>
           <Field label="Subject" htmlFor="rt-subject" className="sm:col-span-2">
-            <input id="rt-subject" className="input-base" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Physics II" />
+            <input id="rt-subject" className="input-base" value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={80} placeholder="Physics II" />
           </Field>
           <Field label="Room" htmlFor="rt-room">
-            <input id="rt-room" className="input-base" value={room} onChange={(e) => setRoom(e.target.value)} placeholder="305" />
+            <input id="rt-room" className="input-base" value={room} onChange={(e) => setRoom(e.target.value)} maxLength={40} placeholder="305" />
           </Field>
           <Field label="Teacher (optional)" htmlFor="rt-teacher" className="sm:col-span-2">
-            <input id="rt-teacher" className="input-base" value={teacher} onChange={(e) => setTeacher(e.target.value)} placeholder="Dr. Rahman" />
+            <input id="rt-teacher" className="input-base" value={teacher} onChange={(e) => setTeacher(e.target.value)} maxLength={80} placeholder="Dr. Rahman" />
           </Field>
         </div>
         <div className="mt-4 flex flex-wrap gap-2">

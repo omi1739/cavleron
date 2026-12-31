@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { BARCODE_FORMATS, barcodeFormatInfo, gtinCheckDigit, validateBarcodeValue } from "./barcode";
+import JsBarcode from "jsbarcode";
+import { BARCODE_FORMATS, barcodeFormatInfo, gtinCheckDigit, jsbarcodeFormat, validateBarcodeValue } from "./barcode";
 
 describe("gtinCheckDigit", () => {
   it("computes EAN-13, EAN-8, UPC-A and ITF-14 check digits", () => {
@@ -50,5 +51,27 @@ describe("validateBarcodeValue", () => {
     expect(new Set(ids).size).toBe(ids.length);
     expect(ids).toEqual(["CODE128", "CODE39", "EAN13", "EAN8", "UPCA", "ITF14"]);
     expect(barcodeFormatInfo("EAN8").label).toBe("EAN-8");
+  });
+});
+
+describe("jsbarcodeFormat", () => {
+  it("maps every offered format onto an encoder JsBarcode actually registers", () => {
+    // Regression: JsBarcode has no `UPCA` module (it is called `UPC`), so the
+    // UPC-A option threw "UPCA is not a function" and never rendered.
+    // `getModule` exists at runtime but is missing from the published types.
+    const getModule = (JsBarcode as unknown as { getModule: (name: string) => unknown }).getModule;
+    expect(jsbarcodeFormat("UPCA")).toBe("UPC");
+    for (const format of BARCODE_FORMATS) {
+      const encoder = jsbarcodeFormat(format.id);
+      expect(typeof getModule.call(JsBarcode, encoder), `${format.id} → ${encoder}`).toBe("function");
+    }
+  });
+
+  it("keeps validated UPC-A values in the shape JsBarcode's UPC encoder accepts", () => {
+    // UPC accepts 11 digits (check digit added) or 12 with a valid check digit —
+    // our validator always hands over exactly 12 verified digits.
+    const validated = validateBarcodeValue("UPCA", "12345678901");
+    expect(validated).toEqual({ ok: true, value: "123456789012" });
+    expect(validated.ok && /^[0-9]{12}$/.test(validated.value)).toBe(true);
   });
 });

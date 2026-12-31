@@ -18,8 +18,10 @@ const WORD_PATTERN = /[\p{L}\p{N}\p{M}]+(?:['’\-][\p{L}\p{N}\p{M}]+)*/gu;
 const SENTENCE_SPLIT = /[.!?…।]+(?:\s|$)+/u;
 
 export function countText(text: string): TextStats {
-  const characters = text.length;
-  const charactersNoSpaces = text.replace(/\s/g, "").length;
+  // Count code points, not UTF-16 units, so an emoji or other astral
+  // character counts as one character (the way editors count them).
+  const characters = Array.from(text).length;
+  const charactersNoSpaces = Array.from(text.replace(/\s/g, "")).length;
   const words = (text.match(WORD_PATTERN) ?? []).length;
 
   const sentences = text
@@ -68,11 +70,11 @@ function splitTokens(text: string): string[] {
 }
 
 function upperFirstLetter(word: string): string {
-  const lower = word.toLocaleLowerCase();
+  const lower = word.toLocaleLowerCase("en");
   const characters = Array.from(lower);
   for (let index = 0; index < characters.length; index += 1) {
     if (/\p{L}/u.test(characters[index])) {
-      characters[index] = characters[index].toLocaleUpperCase();
+      characters[index] = characters[index].toLocaleUpperCase("en");
       break;
     }
   }
@@ -80,28 +82,40 @@ function upperFirstLetter(word: string): string {
 }
 
 function isSmallTitleWord(word: string): boolean {
-  const letters = word.toLocaleLowerCase().replace(/[^\p{L}]/gu, "");
+  const letters = word.toLocaleLowerCase("en").replace(/[^\p{L}]/gu, "");
   return SMALL_TITLE_WORDS.has(letters);
+}
+
+/**
+ * Case conversion that never changes the number of characters.
+ *
+ * A fixed English locale keeps the result identical on Turkish/Azerbaijani
+ * system locales (where "I" uppercases to "İ"), and mappings that would grow
+ * the text (ß → SS) are skipped so toggling twice returns the original.
+ */
+function swapCase(character: string): string {
+  const upper = character.toLocaleUpperCase("en");
+  const lower = character.toLocaleLowerCase("en");
+  if (upper.length !== character.length || lower.length !== character.length) return character;
+  return character === upper ? lower : upper;
 }
 
 export function convertCase(text: string, style: CaseStyle): string {
   if (!text) return text;
   switch (style) {
     case "upper":
-      return text.toLocaleUpperCase();
+      return text.toLocaleUpperCase("en");
     case "lower":
-      return text.toLocaleLowerCase();
+      return text.toLocaleLowerCase("en");
     case "toggle":
-      return Array.from(text, (character) =>
-        character === character.toLocaleUpperCase() ? character.toLocaleLowerCase() : character.toLocaleUpperCase(),
-      ).join("");
+      return Array.from(text, swapCase).join("");
     case "alternating": {
       let letterIndex = 0;
       return Array.from(text, (character) => {
         if (!/\p{L}/u.test(character)) return character;
-        const result = letterIndex % 2 === 0 ? character.toLocaleLowerCase() : character.toLocaleUpperCase();
+        const result = letterIndex % 2 === 0 ? character.toLocaleLowerCase("en") : character.toLocaleUpperCase("en");
         letterIndex += 1;
-        return result;
+        return result.length === character.length ? result : character;
       }).join("");
     }
     case "capitalize":
@@ -116,7 +130,7 @@ export function convertCase(text: string, style: CaseStyle): string {
           const hasLetters = /\p{L}/u.test(token);
           const keepSmall = firstWordSeen && isSmallTitleWord(token);
           if (hasLetters) firstWordSeen = true;
-          return keepSmall ? token.toLocaleLowerCase() : upperFirstLetter(token);
+          return keepSmall ? token.toLocaleLowerCase("en") : upperFirstLetter(token);
         })
         .join("");
     }
@@ -129,7 +143,7 @@ export function convertCase(text: string, style: CaseStyle): string {
           if (startsSentence && /\p{L}/u.test(token)) startOfSentence = false;
           const endsSentence = /[.!?…।]["'”’)\]]*$/.test(token);
           if (endsSentence) startOfSentence = true;
-          return startsSentence ? upperFirstLetter(token) : token.toLocaleLowerCase();
+          return startsSentence ? upperFirstLetter(token) : token.toLocaleLowerCase("en");
         })
         .join("");
     }

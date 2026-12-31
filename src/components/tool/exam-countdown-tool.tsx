@@ -8,6 +8,7 @@ import {
   isExamEntry,
   isListOf,
   localDateString,
+  MAX_SAVED_ITEMS,
   newEntryId,
   type ExamEntry,
 } from "@/lib/study/planner";
@@ -28,7 +29,7 @@ function countdownParts(targetMs: number, nowMs: number): string {
 }
 
 export function ExamCountdownTool() {
-  const [entries, setEntries] = useLocalStorageState<ExamEntry[]>(STORAGE_KEY, [], isExamList);
+  const [entries, setEntries, , storageFailed] = useLocalStorageState<ExamEntry[]>(STORAGE_KEY, [], isExamList);
   const [name, setName] = useState("");
   const [date, setDate] = useState(localDateString(new Date()));
   const [start, setStart] = useState("09:00");
@@ -51,9 +52,13 @@ export function ExamCountdownTool() {
       setError("Choose the exam date.");
       return;
     }
+    if (entries.length >= MAX_SAVED_ITEMS) {
+      setError(`You can save up to ${MAX_SAVED_ITEMS} exams on this device. Delete an old one to add another.`);
+      return;
+    }
     setError(null);
     setEntries((list) =>
-      [...list, { id: newEntryId(), name: cleanName.slice(0, 120), date, start, room: room.trim().slice(0, 60) }].sort((a, b) =>
+      [...list, { id: newEntryId(), name: cleanName.slice(0, 120), date, start: start || "09:00", room: room.trim().slice(0, 60) }].sort((a, b) =>
         `${a.date}T${a.start}`.localeCompare(`${b.date}T${b.start}`),
       ),
     );
@@ -64,11 +69,17 @@ export function ExamCountdownTool() {
   return (
     <div className="space-y-4">
       {error && <Alert tone="error">{error}</Alert>}
+      {storageFailed && (
+        <Alert tone="warning" title="This browser is not saving your list">
+          Local storage is blocked (usually private browsing or a full disk), so anything you add here disappears when
+          this tab closes. Keep the tab open, or copy the details somewhere safe.
+        </Alert>
+      )}
       <section className="rounded-3xl border border-line bg-card p-4 shadow-card sm:p-6">
         <h2 className="font-display text-xl font-semibold text-ink">Add an exam</h2>
         <div className="mt-4 grid gap-4 sm:grid-cols-4">
           <Field label="Exam name" htmlFor="exam-name" className="sm:col-span-2">
-            <input id="exam-name" className="input-base" value={name} onChange={(e) => setName(e.target.value)} placeholder="Physics final" />
+            <input id="exam-name" className="input-base" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} placeholder="Physics final" />
           </Field>
           <Field label="Date" htmlFor="exam-date">
             <input id="exam-date" className="input-base" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
@@ -77,7 +88,7 @@ export function ExamCountdownTool() {
             <input id="exam-start" className="input-base" type="time" value={start} onChange={(e) => setStart(e.target.value)} />
           </Field>
           <Field label="Room (optional)" htmlFor="exam-room">
-            <input id="exam-room" className="input-base" value={room} onChange={(e) => setRoom(e.target.value)} placeholder="Room 305" />
+            <input id="exam-room" className="input-base" value={room} onChange={(e) => setRoom(e.target.value)} maxLength={60} placeholder="Room 305" />
           </Field>
         </div>
         <Button className="mt-4" icon="plus" onClick={add}>
@@ -99,7 +110,7 @@ export function ExamCountdownTool() {
                     <div className="min-w-0">
                       <p className="truncate font-semibold text-ink">{entry.name}</p>
                       <p className="mt-0.5 text-xs text-ink-faint">
-                        {entry.date} · {entry.start || "—"}
+                        {entry.date} · {entry.start || "09:00"}
                         {entry.room ? ` · ${entry.room}` : ""}
                       </p>
                     </div>

@@ -24,6 +24,18 @@ export function CitationFormatterTool() {
   const [pages, setPages] = useState("");
   const [url, setUrl] = useState("");
   const [accessed, setAccessed] = useState("");
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
+
+  async function copyReference() {
+    try {
+      if (!navigator.clipboard) throw new Error("clipboard unavailable");
+      await navigator.clipboard.writeText(reference);
+      setCopyState("copied");
+    } catch {
+      setCopyState("failed");
+    }
+    window.setTimeout(() => setCopyState("idle"), 2400);
+  }
 
   const reference = formatCitation(
     { authors, title, year, sourceType, container, publisher, volume, issue, pages, url, accessed },
@@ -82,7 +94,12 @@ export function CitationFormatterTool() {
           <Field label="URL" htmlFor="cit-url" className="sm:col-span-2">
             <input id="cit-url" className="input-base" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" inputMode="url" />
           </Field>
-          <Field label="Accessed on" htmlFor="cit-accessed" hint="Optional, e.g. 30 December 2026." className="sm:col-span-2">
+          <Field
+            label="Accessed on"
+            htmlFor="cit-accessed"
+            hint="Optional, e.g. 30 December 2026. Used for online sources (APA, MLA, Harvard, Chicago and IEEE show it with the URL)."
+            className="sm:col-span-2"
+          >
             <input id="cit-accessed" className="input-base" value={accessed} onChange={(e) => setAccessed(e.target.value)} placeholder="30 December 2026" />
           </Field>
         </div>
@@ -121,10 +138,15 @@ export function CitationFormatterTool() {
           size="sm"
           icon="copy"
           disabled={!hasContent}
-          onClick={() => void navigator.clipboard?.writeText(reference)}
+          onClick={() => void copyReference()}
         >
-          Copy reference
+          {copyState === "copied" ? "Copied" : "Copy reference"}
         </Button>
+        {copyState === "failed" && (
+          <p role="status" className="text-xs font-medium text-danger">
+            The browser blocked copying — select the reference above and press Ctrl+C.
+          </p>
+        )}
         <p className="text-xs leading-relaxed text-ink-faint">
           Always review the generated reference against your department’s style guide and edit it before you submit —
           these five styles are common but not every university follows them exactly.

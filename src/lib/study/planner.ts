@@ -55,7 +55,16 @@ function text(value: unknown, max: number): string | null {
 }
 
 const idOk = (value: unknown) => typeof value === "string" && /^[A-Za-z0-9_-]{1,48}$/.test(value);
-const dateOk = (value: unknown) => typeof value === "string" && DATE_PATTERN.test(value);
+const dateOk = (value: unknown) => {
+  if (typeof value !== "string" || !DATE_PATTERN.test(value)) return false;
+  // Reject impossible calendar dates (2026-02-31, 2026-13-05): the pattern
+  // alone would let them through and the countdown would show NaN days.
+  const [year, month, day] = value.split("-").map(Number);
+  const roundTrip = new Date(year, month - 1, day);
+  return (
+    roundTrip.getFullYear() === year && roundTrip.getMonth() === month - 1 && roundTrip.getDate() === day
+  );
+};
 const timeOk = (value: unknown) => typeof value === "string" && (value === "" || TIME_PATTERN.test(value));
 const dayOk = (value: unknown) => typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 6;
 
@@ -110,8 +119,12 @@ export function isStudyEntry(value: unknown): value is StudyEntry {
   );
 }
 
+/** Maximum records kept in one stored list (must match the read validator). */
+export const MAX_SAVED_ITEMS = 300;
+
 export function isListOf<T>(check: (item: unknown) => item is T) {
-  return (value: unknown): value is T[] => Array.isArray(value) && value.length <= 300 && value.every(check);
+  return (value: unknown): value is T[] =>
+    Array.isArray(value) && value.length <= MAX_SAVED_ITEMS && value.every(check);
 }
 
 export function newEntryId(): string {

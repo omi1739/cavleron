@@ -128,6 +128,12 @@ export interface AttendanceResult {
   /** Consecutive classes that must be attended to climb back to the requirement (0 if already above). */
   mustAttend: number;
   requiredPercent: number;
+  /**
+   * True when the attendance already satisfies the requirement. Decided with a
+   * small tolerance because percentages such as 29/100 are not exact in
+   * floating point — callers must branch on this, not on `percent >= required`.
+   */
+  meets: boolean;
   /** False when the requirement can no longer be reached (only possible with a 100% requirement after a miss). */
   reachable: boolean;
 }
@@ -143,15 +149,17 @@ export function attendanceStats(attended: number, total: number, requiredPercent
 
   const percent = total > 0 ? (attended / total) * 100 : 0;
   const requirement = requiredPercent / 100;
+  const meets = total > 0 && percent >= requiredPercent - 1e-9;
 
   let canMiss = 0;
   let mustAttend = 0;
   let reachable = true;
 
   if (total === 0) {
+    // Nothing has been held yet: the first class attended is 1 of 1 = 100%.
     canMiss = 0;
-    mustAttend = 0;
-  } else if (percent >= requiredPercent - 1e-9) {
+    mustAttend = 1;
+  } else if (meets) {
     // Largest total T with attended / T >= requirement → floor(attended / requirement) - total.
     const maxTotal = Math.floor(attended / requirement + 1e-9);
     canMiss = Math.max(0, maxTotal - total);
@@ -165,7 +173,7 @@ export function attendanceStats(attended: number, total: number, requiredPercent
     mustAttend = Math.max(1, Math.ceil(needed - 1e-9));
   }
 
-  return { percent, canMiss, mustAttend, requiredPercent, reachable };
+  return { percent, canMiss, mustAttend, requiredPercent, meets, reachable };
 }
 
 /** Round to a fixed number of decimals without floating-point noise. */

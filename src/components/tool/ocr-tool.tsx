@@ -5,7 +5,7 @@ import { FileDropzone } from "@/components/tool/file-dropzone";
 import { Alert, Button, Divider, Field, ProgressBar, Segmented } from "@/components/ui";
 import { downloadText } from "@/lib/download";
 import { getErrorMessage } from "@/lib/errors";
-import { LIMITS, sniffBlob, validateImageFile, validatePdfFile } from "@/lib/files";
+import { LIMITS, inspectImage, sniffBlob, validateImageFile, validatePdfFile } from "@/lib/files";
 import { formatBytes } from "@/lib/format";
 import { useObjectUrl } from "@/lib/hooks/use-object-url";
 import { parsePageRanges } from "@/lib/pdf/pages";
@@ -42,6 +42,8 @@ export function OcrTool() {
 
   const workerRef = useRef<TesseractWorkerHandle | null>(null);
   const cancelledRef = useRef(false);
+  /** Bumped on every new run and on cancel, so an old run can never write state. */
+  const runRef = useRef(0);
   const renderTaskRef = useRef<{ cancel: () => void } | null>(null);
 
   const previewUrl = useObjectUrl(source?.kind === "image" ? source.file : null);
@@ -49,6 +51,7 @@ export function OcrTool() {
   useEffect(() => {
     return () => {
       cancelledRef.current = true;
+      runRef.current += 1;
       renderTaskRef.current?.cancel();
       void workerRef.current?.terminate();
       workerRef.current = null;
@@ -57,7 +60,7 @@ export function OcrTool() {
 
   async function handleFiles(files: File[]) {
     const file = files[0];
-    if (!file) return;
+    if (!file || busy) return;
     setError(null);
     setOutputText("");
     setConfidence(null);
@@ -67,10 +70,9 @@ export function OcrTool() {
     try {
       const kind = await sniffBlob(file);
       if (kind === "pdf") {
-        await validatePdfFile(file);
-        const bytes = await file.arrayBuffer();
+        const validated = await validatePdfFile(file);
         const pdfjs = await loadPdfJs();
-        const loadingTask = pdfjs.getDocument({ data: bytes });
+        const loadingTask = pdfjs.getDocument({ data: validated.bytes });
         const doc = await loadingTask.promise;
         const pageCount = doc.numPages;
         await loadingTask.destroy();
@@ -78,6 +80,9 @@ export function OcrTool() {
         setPageSelection(pageCount > MAX_OCR_PDF_PAGES ? `1-${MAX_OCR_PDF_PAGES}` : `1-${pageCount}`);
       } else if (kind === "jpeg" || kind === "png" || kind === "webp") {
         await validateImageFile(file);
+        // Same pixel/dimension limits as every other image tool, enforced
+        // before the OCR engine decodes the file.
+        await inspectImage(file, kind);
         setSource({ file, kind: "image", pageCount: 1 });
         setPageSelection("");
       } else {
@@ -91,7 +96,11 @@ export function OcrTool() {
 
   async function handleExtract() {
     if (!source) return;
+    const runId = runRef.current + 1;
+    runRef.current = runId;
     cancelledRef.current = false;
+    /** True while this run is still the current one and has not been cancelled. */
+    const alive = () => !cancelledRef.current && runId === runRef.current;
     setBusy(true);
     setError(null);
     setOutputText("");
@@ -119,7 +128,7 @@ export function OcrTool() {
       }
 
       const tesseract = await import("tesseract.js");
-      if (cancelledRef.current) return;
+      if (!alive()) return;
 
       const langCount = language === "eng+ben" ? 2 : 1;
       setProgress(6);
@@ -134,24 +143,25 @@ export function OcrTool() {
         gzip: true,
         workerBlobURL: false,
         logger: (message: { status?: string; progress?: number }) => {
-          if (cancelledRef.current) return;
+          if (!alive()) return;
           if (message.status === "recognizing text" && typeof message.progress === "number") {
             setProgress((current) => Math.max(current, Math.min(98, Math.round(12 + message.progress! * 84))));
           }
         },
       })) as unknown as TesseractWorkerHandle;
 
-      workerRef.current = worker;
-      if (cancelledRef.current) {
+      // The run may have been cancelled while the model was still loading.
+      if (!alive()) {
         await worker.terminate();
         return;
       }
+      workerRef.current = worker;
 
       if (source.kind === "image") {
         setProgress(15);
         setProgressLabel("Reading image text…");
         const { data } = await worker.recognize(source.file);
-        if (cancelledRef.current) return;
+        if (!alive()) return;
         setOutputText(data.text.trim());
         setConfidence(Number.isFinite(data.confidence) ? Math.round(data.confidence) : null);
         setProgress(100);
@@ -165,7 +175,7 @@ export function OcrTool() {
         let confSum = 0;
 
         for (let index = 0; index < targetPages.length; index += 1) {
-          if (cancelledRef.current) return;
+          if (!alive()) return;
           const pageNumber = targetPages[index];
           const basePct = 12 + (index / targetPages.length) * 84;
           setProgress(Math.round(basePct));
@@ -178,11 +188,11 @@ export function OcrTool() {
             onTask: (task) => {
               renderTaskRef.current = task;
             },
-            isCancelled: () => cancelledRef.current,
+            isCancelled: () => !alive(),
           });
           try {
             const { data } = await worker.recognize(canvas);
-            if (cancelledRef.current) return;
+            if (!alive()) return;
             const text = data.text.trim();
             sections.push(targetPages.length > 1 ? `--- Page ${pageNumber} ---\n${text}` : text);
             confSum += Number.isFinite(data.confidence) ? data.confidence : 0;
@@ -192,28 +202,35 @@ export function OcrTool() {
           }
         }
 
+        if (!alive()) return;
         setOutputText(sections.join("\n\n"));
         setConfidence(targetPages.length > 0 ? Math.round(confSum / targetPages.length) : null);
         setProgress(100);
         setProgressLabel("Done");
       }
     } catch (err) {
-      if (!cancelledRef.current) {
+      if (alive()) {
         setError(getErrorMessage(err, "Text recognition failed. Try a clearer image or a different language setting."));
       }
     } finally {
-      renderTaskRef.current = null;
       if (pdfTask) await pdfTask.destroy().catch(() => undefined);
       if (worker) {
         await worker.terminate().catch(() => undefined);
         if (workerRef.current === worker) workerRef.current = null;
       }
-      setBusy(false);
+      // Only the run that is still current may touch the shared UI state.
+      if (runId === runRef.current) {
+        renderTaskRef.current = null;
+        setBusy(false);
+      }
     }
   }
 
   function handleCancel() {
     cancelledRef.current = true;
+    // Invalidate the in-flight run: it stops at its next checkpoint (a run
+    // waiting for the OCR engine to load terminates it as soon as it resolves).
+    runRef.current += 1;
     renderTaskRef.current?.cancel();
     if (workerRef.current) {
       void workerRef.current.terminate().catch(() => undefined);
@@ -253,6 +270,7 @@ export function OcrTool() {
         title="Drop an image or PDF here, or click to choose"
         hint={`JPG, PNG, WebP (up to ${formatBytes(LIMITS.MAX_IMAGE_BYTES)}) or PDF (up to ${formatBytes(LIMITS.MAX_PDF_BYTES)}). OCR runs locally with Tesseract.js — language models are loaded from this site only when you start.`}
         onFiles={handleFiles}
+        disabled={busy}
       />
 
       {error && (

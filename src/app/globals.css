@@ -68,6 +68,7 @@
 
 /* ──────── Dark theme ──────── */
 [data-theme="dark"] {
+  color-scheme: dark;
   --color-paper: #0a0c0a;
   --color-paper-deep: #090b09;
   --color-card: #0f120f;
@@ -96,6 +97,8 @@
     scroll-behavior: smooth;
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
+    /* Native scrollbars, form controls and selection follow the active theme. */
+    color-scheme: light;
   }
 
   body {

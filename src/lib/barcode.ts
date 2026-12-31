@@ -66,6 +66,17 @@ export function barcodeFormatInfo(format: BarcodeFormat): BarcodeFormatInfo {
   return BARCODE_FORMATS.find((item) => item.id === format) ?? BARCODE_FORMATS[0];
 }
 
+/**
+ * The encoder name JsBarcode actually registers for a format.
+ *
+ * JsBarcode ships a `UPC` module (UPC-A) but no `UPCA` one, so passing our id
+ * straight through throws "UPCA is not a function" and the preview never
+ * renders. Everything else maps to itself.
+ */
+export function jsbarcodeFormat(format: BarcodeFormat): string {
+  return format === "UPCA" ? "UPC" : format;
+}
+
 export type BarcodeValidation = { ok: true; value: string } | { ok: false; error: string };
 
 /** GS1 modulo-10 check digit. `leftWeight` is the weight (1 or 3) of the first digit. */

@@ -113,7 +113,22 @@ describe("attendanceStats", () => {
   it("handles no classes yet", () => {
     const result = attendanceStats(0, 0, 80);
     expect(result?.percent).toBe(0);
+    // The first class attended is 1 of 1 = 100%, which already meets the rule.
+    expect(result?.mustAttend).toBe(1);
+    expect(result?.meets).toBe(false);
+    expect(result?.reachable).toBe(true);
+  });
+
+  it("agrees with the UI branch for borderline percentages", () => {
+    // 29/100 is 28.999999999999996 in floating point: the requirement is met,
+    // so the UI must show the "can still miss" advice, not "attend 0 classes".
+    const result = attendanceStats(29, 100, 29);
+    expect(result?.meets).toBe(true);
+    expect(result?.canMiss).toBe(0);
     expect(result?.mustAttend).toBe(0);
+    const below = attendanceStats(28, 100, 29);
+    expect(below?.meets).toBe(false);
+    expect(below?.mustAttend).toBe(2); // (28+x)/(100+x) ≥ 0.29 needs x ≥ 1.41 → 2
   });
 
   it("rejects nonsense input", () => {

@@ -628,10 +628,15 @@ await step("Home, legal pages, SEO files and brand assets respond", async () => 
     "pdf-annotate",
     "pdf-protect",
     "pdf-insights",
+    "ocr",
+    "qr-code-generator",
+    "barcode-generator",
+    "text-to-pdf",
+    "text-to-image",
+    "image-metadata",
   ]) {
     assert((await page.locator(`a[href="/${slug}/"]`).count()) >= 1, `home should link to /${slug}/`);
   }
-  assert((await page.locator('a[href="/ocr/"]').count()) === 0, "planned tools must not be links");
   const ldScripts = await page.locator('script[type="application/ld+json"]').allTextContents();
   assert(ldScripts.length >= 1, "home JSON-LD missing");
   const ld = JSON.parse(ldScripts[0]);
@@ -673,6 +678,19 @@ await step("Home, legal pages, SEO files and brand assets respond", async () => 
     "image-converter",
     "crop-rotate",
     "pdf-merge",
+    "document-scanner",
+    "id-card-scanner",
+    "cover-page-maker",
+    "gpa-calculator",
+    "cgpa-calculator",
+    "attendance-calculator",
+    "routine-maker",
+    "study-planner",
+    "exam-countdown",
+    "deadline-tracker",
+    "word-counter",
+    "case-converter",
+    "citation-formatter",
     "poster-designer",
     "pdf-split",
     "pdf-compress",
@@ -681,6 +699,12 @@ await step("Home, legal pages, SEO files and brand assets respond", async () => 
     "pdf-annotate",
     "pdf-protect",
     "pdf-insights",
+    "ocr",
+    "qr-code-generator",
+    "barcode-generator",
+    "text-to-pdf",
+    "text-to-image",
+    "image-metadata",
   ]) {
     const response = await page.goto(`${BASE}/${slug}/`, { waitUntil: "domcontentloaded" });
     assert(response.status() === 200, `/${slug}/ returned ${response.status()}`);

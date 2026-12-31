@@ -120,23 +120,34 @@ function journalDetail(prefix: string, input: CitationInput, style: "apa" | "mla
 
   if (style === "apa") {
     const volumePart = volume ? `${volume}${issue ? `(${issue})` : ""}` : issue ? `(${issue})` : "";
-    return [prefix, journal, volumePart, pages].filter(Boolean).join(", ") + ".";
+    const body = [journal, volumePart, pages].filter(Boolean).join(", ");
+    const line = [prefix, body].filter(Boolean).join(", ");
+    // Nothing was filled in yet — never emit a lone "."
+    return line ? `${line}.` : "";
   }
   if (style === "mla") {
-    return [
-      prefix,
-      journal + (journal ? "," : ""),
-      volume && `vol. ${volume}${journal || !issue ? "" : ","}`,
-      issue && `no. ${issue}${volume ? "," : ""}`,
-      year && `${year},`,
-      pages && `pp. ${pages}.`,
-    ]
-      .filter(Boolean)
-      .join(" ");
+    // MLA 9: "Journal Name, vol. 12, no. 3, 2023, pp. 45-58."
+    const segments = [
+      journal,
+      volume && `vol. ${volume}`,
+      issue && `no. ${issue}`,
+      year,
+      pages && `pp. ${pages}`,
+    ].filter(Boolean) as string[];
+    const body = segments.join(", ");
+    const line = [prefix, body].filter(Boolean).join(" ");
+    return line ? `${line}.` : "";
   }
-  return [prefix, journal && `${journal},`, volume && `vol. ${volume},`, issue && `no. ${issue},`, pages && `pp. ${pages},`, year]
-    .filter(Boolean)
-    .join(" ");
+  // IEEE: "Journal, vol. 12, no. 3, pp. 45-58, 2023"
+  const segments = [
+    journal && `${journal},`,
+    volume && `vol. ${volume},`,
+    issue && `no. ${issue},`,
+    pages && `pp. ${pages},`,
+    year,
+  ].filter(Boolean) as string[];
+  const line = [prefix, ...segments].filter(Boolean).join(" ");
+  return line.replace(/,\s*$/, "");
 }
 
 /** Format one reference in the chosen style. Always returns a single plain-text line. */
@@ -186,13 +197,15 @@ export function formatCitation(input: CitationInput, style: CitationStyle): stri
     const source = input.sourceType === "website" ? container : publisher;
     const tail = [source, year].filter(Boolean).join(", ");
     const result = `${authorPart}${title.replace(/\.$/, "")}${tail ? `, ${tail}` : ""}.`;
-    return clean(url ? `${result} [Online]. Available: ${url}` : result);
+    return clean(url ? `${result} [Online]. Available: ${url}${accessed ? ` (Accessed ${accessed})` : ""}` : result);
   }
 
   if (style === "harvard") {
     const authorPart = joinApa(authors) ? `${joinApa(authors)} ` : "";
     const yearPart = year ? `(${year}) ` : "";
-    const source = input.sourceType === "journal" ? container : publisher;
+    // For a journal the container is already inside journalDetail, so it must
+    // not be printed a second time as the "source".
+    const source = input.sourceType === "journal" ? "" : publisher;
     const parts = [`${authorPart}${yearPart}${title}`, source ? ensurePeriod(source) : ""];
     if (input.sourceType === "journal") parts.push(journalDetail("", input, "apa"));
     if (url) parts.push(`Available at: ${url}${accessed ? ` (Accessed ${accessed})` : ""}.`);
@@ -200,9 +213,11 @@ export function formatCitation(input: CitationInput, style: CitationStyle): stri
   }
 
   // Chicago (author-date)
-  const authorPart = joinChicago(authors) ? `${joinChicago(authors)}. ` : "";
+  const chicagoAuthors = joinChicago(authors);
+  // Initials already end in a period ("Kamal, A. B."), so never double it.
+  const authorPart = chicagoAuthors ? `${ensurePeriod(chicagoAuthors)} ` : "";
   const yearPart = year ? `${year}. ` : "";
-  const source = input.sourceType === "journal" ? container : publisher;
+  const source = input.sourceType === "journal" ? "" : publisher;
   const parts = [`${authorPart}${yearPart}${title}`, source ? ensurePeriod(source) : ""];
   if (input.sourceType === "journal") parts.push(journalDetail("", input, "apa"));
   if (url) parts.push(url + (accessed ? ` (accessed ${accessed}).` : "."));

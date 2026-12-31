@@ -4,14 +4,14 @@ import { useState } from "react";
 import { Alert, Button, Field, IconButton } from "@/components/ui";
 import { downloadBlob } from "@/lib/download";
 import { useLocalStorageState } from "@/lib/hooks/use-local-storage";
-import { DAY_NAMES, isListOf, isStudyEntry, newEntryId, type StudyEntry } from "@/lib/study/planner";
+import { DAY_NAMES, isListOf, isStudyEntry, MAX_SAVED_ITEMS, newEntryId, type StudyEntry } from "@/lib/study/planner";
 import { drawWeeklyPng } from "@/lib/study/weekly-image";
 
 const STORAGE_KEY = "student-toolkit.study-planner.v1";
 const isStudyList = isListOf(isStudyEntry);
 
 export function StudyPlannerTool() {
-  const [entries, setEntries] = useLocalStorageState<StudyEntry[]>(STORAGE_KEY, [], isStudyList);
+  const [entries, setEntries, , storageFailed] = useLocalStorageState<StudyEntry[]>(STORAGE_KEY, [], isStudyList);
   const [day, setDay] = useState(0);
   const [start, setStart] = useState("18:00");
   const [end, setEnd] = useState("19:00");
@@ -26,6 +26,10 @@ export function StudyPlannerTool() {
     }
     if (end && start && end <= start) {
       setError("The end time should be after the start time.");
+      return;
+    }
+    if (entries.length >= MAX_SAVED_ITEMS) {
+      setError(`You can save up to ${MAX_SAVED_ITEMS} study sessions on this device. Delete an old one to add another.`);
       return;
     }
     setError(null);
@@ -65,6 +69,12 @@ export function StudyPlannerTool() {
   return (
     <div className="space-y-4">
       {error && <Alert tone="error">{error}</Alert>}
+      {storageFailed && (
+        <Alert tone="warning" title="This browser is not saving your plan">
+          Local storage is blocked (usually private browsing or a full disk), so your study plan disappears when this
+          tab closes. Keep the tab open, or export the PNG somewhere safe.
+        </Alert>
+      )}
       <section className="rounded-3xl border border-line bg-card p-4 shadow-card sm:p-6">
         <h2 className="font-display text-xl font-semibold text-ink">Plan a study session</h2>
         <div className="mt-4 grid gap-4 sm:grid-cols-6">
@@ -84,10 +94,10 @@ export function StudyPlannerTool() {
             <input id="sp-end" className="input-base" type="time" value={end} onChange={(e) => setEnd(e.target.value)} />
           </Field>
           <Field label="Subject" htmlFor="sp-subject" className="sm:col-span-2">
-            <input id="sp-subject" className="input-base" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Calculus revision" />
+            <input id="sp-subject" className="input-base" value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={80} placeholder="Calculus revision" />
           </Field>
           <Field label="Note (optional)" htmlFor="sp-note">
-            <input id="sp-note" className="input-base" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Chapter 3 problems" />
+            <input id="sp-note" className="input-base" value={note} onChange={(e) => setNote(e.target.value)} maxLength={120} placeholder="Chapter 3 problems" />
           </Field>
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-2">

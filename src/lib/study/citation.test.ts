@@ -70,6 +70,38 @@ describe("formatCitation", () => {
     );
   });
 
+  it("prints the journal once in Harvard, MLA and Chicago", () => {
+    expect(formatCitation(journal, "harvard")).toBe(
+      "Uddin, M. K. (2023) Solar drying of rice. Bangladesh Journal of Engineering, 12(3), 45-58.",
+    );
+    expect(formatCitation(journal, "mla")).toBe(
+      "Uddin, M. K. Solar drying of rice. Bangladesh Journal of Engineering, vol. 12, no. 3, 2023, pp. 45-58.",
+    );
+    expect(formatCitation(journal, "chicago")).toBe(
+      "Uddin, M. K. 2023. Solar drying of rice. Bangladesh Journal of Engineering, 12(3), 45-58.",
+    );
+    for (const style of ["harvard", "mla", "chicago"] as const) {
+      const reference = formatCitation(journal, style);
+      const times = reference.split("Bangladesh Journal of Engineering").length - 1;
+      expect(times, `${style} repeated the journal name`).toBe(1);
+    }
+  });
+
+  it("never doubles the period after a single Chicago author", () => {
+    expect(
+      formatCitation(
+        { authors: "Kamal, A. B.", title: "Physics", year: "2024", sourceType: "book", publisher: "DU Press" },
+        "chicago",
+      ),
+    ).toBe("Kamal, A. B. 2024. Physics. DU Press.");
+  });
+
+  it("leaves out empty journal details instead of printing a stray period", () => {
+    expect(formatCitation({ authors: "A B", title: "T", year: "", sourceType: "journal" }, "apa")).toBe(
+      "A B (n.d.). T.",
+    );
+  });
+
   it("formats a website with a URL and access date in APA", () => {
     expect(formatCitation(website, "apa")).toBe(
       "Hossain, T. (2025). How to write a lab report. Study Skills Blog. Retrieved 30 December 2026, from https://example.com/lab-report.",

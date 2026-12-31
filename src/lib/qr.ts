@@ -30,8 +30,12 @@ function ensureUtf8(): void {
     stringToBytes: (text: string) => number[];
     stringToBytesFuncs?: Record<string, (text: string) => number[]>;
   };
+  // The ESM build we import has no `stringToBytesFuncs` map, and its built-in
+  // encoder keeps only the low byte of every UTF-16 code unit — which corrupts
+  // Bangla (and any other non-Latin-1 text). Byte mode reads this hook while
+  // encoding, so install a real UTF-8 encoder before building a matrix.
   const utf8 = factory.stringToBytesFuncs?.["UTF-8"];
-  if (utf8) factory.stringToBytes = utf8;
+  factory.stringToBytes = utf8 ?? ((text) => Array.from(new TextEncoder().encode(text)));
   utf8Installed = true;
 }
 

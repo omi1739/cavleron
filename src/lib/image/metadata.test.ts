@@ -25,6 +25,10 @@ function asciiBytes(text: string): Uint8Array {
   return Uint8Array.from(text, (character) => character.charCodeAt(0));
 }
 
+function utf8Bytes(text: string): Uint8Array {
+  return new TextEncoder().encode(text);
+}
+
 function be16(value: number): Uint8Array {
   return Uint8Array.from([(value >> 8) & 0xff, value & 0xff]);
 }
@@ -54,21 +58,24 @@ function makePng(width = 800, height = 600): Uint8Array {
   const phys = concat(be32(2835), be32(2835), Uint8Array.from([1]));
   const title = concat(asciiBytes("Title"), Uint8Array.from([0]), asciiBytes("Smoke PNG"));
   const author = concat(asciiBytes("Author"), Uint8Array.from([0]), asciiBytes("Test Author"));
-  const itxt = concat(
-    asciiBytes("Comment"),
-    Uint8Array.from([0, 0, 0]),
-    asciiBytes("en"),
-    Uint8Array.from([0, 0]),
-    new TextEncoder().encode("Unicode ✓ comment"),
-  );
   return concat(
     signature,
     pngChunk("IHDR", ihdr),
     pngChunk("pHYs", phys),
     pngChunk("tEXt", title),
     pngChunk("tEXt", author),
-    pngChunk("iTXt", itxt),
+    pngChunk("iTXt", itxtChunk("Comment", "en", "Unicode ✓ comment")),
     pngChunk("IEND", new Uint8Array()),
+  );
+}
+
+function itxtChunk(keyword: string, language: string, text: string): Uint8Array {
+  return concat(
+    asciiBytes(keyword),
+    Uint8Array.from([0, 0, 0]),
+    utf8Bytes(language),
+    Uint8Array.from([0, 0]),
+    utf8Bytes(text),
   );
 }
 

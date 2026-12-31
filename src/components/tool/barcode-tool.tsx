@@ -6,6 +6,7 @@ import { Alert, Button, Divider, Field, Toggle } from "@/components/ui";
 import {
   BARCODE_FORMATS,
   barcodeFormatInfo,
+  jsbarcodeFormat,
   validateBarcodeValue,
   type BarcodeFormat,
 } from "@/lib/barcode";
@@ -41,7 +42,7 @@ export function BarcodeTool() {
     }
     try {
       JsBarcode(svg, validation.value, {
-        format,
+        format: jsbarcodeFormat(format),
         width: lineWidth,
         height: barHeight,
         displayValue: showText,

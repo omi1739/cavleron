@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { Alert, Button, Divider, Field, ProgressBar, Segmented, Toggle } from "@/components/ui";
 import { downloadBlob } from "@/lib/download";
 import { getErrorMessage } from "@/lib/errors";
@@ -42,6 +42,13 @@ export function TextToPdfTool() {
   } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Any change to the text, the title or a layout setting invalidates the
+  // current result, so the "PDF is ready" banner and the downloaded file can
+  // never disagree with what is on screen.
+  useEffect(() => {
+    setResult(null);
+  }, [title, text, pageSize, orientation, marginMm, fontSize, lineHeight, bold, pageNumbers]);
 
   async function handleImportText(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];

@@ -8,6 +8,7 @@ import {
   isDeadlineEntry,
   isListOf,
   localDateString,
+  MAX_SAVED_ITEMS,
   newEntryId,
   type DeadlineEntry,
 } from "@/lib/study/planner";
@@ -16,7 +17,7 @@ const STORAGE_KEY = "student-toolkit.deadlines.v1";
 const isDeadlineList = isListOf(isDeadlineEntry);
 
 export function DeadlineTrackerTool() {
-  const [entries, setEntries] = useLocalStorageState<DeadlineEntry[]>(STORAGE_KEY, [], isDeadlineList);
+  const [entries, setEntries, , storageFailed] = useLocalStorageState<DeadlineEntry[]>(STORAGE_KEY, [], isDeadlineList);
   const [title, setTitle] = useState("");
   const [course, setCourse] = useState("");
   const [due, setDue] = useState(localDateString(new Date()));
@@ -30,6 +31,10 @@ export function DeadlineTrackerTool() {
     }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(due)) {
       setError("Choose a due date.");
+      return;
+    }
+    if (entries.length >= MAX_SAVED_ITEMS) {
+      setError(`You can save up to ${MAX_SAVED_ITEMS} assignments on this device. Delete an old one to add another.`);
       return;
     }
     setError(null);
@@ -52,14 +57,20 @@ export function DeadlineTrackerTool() {
   return (
     <div className="space-y-4">
       {error && <Alert tone="error">{error}</Alert>}
+      {storageFailed && (
+        <Alert tone="warning" title="This browser is not saving your list">
+          Local storage is blocked (usually private browsing or a full disk), so your deadlines disappear when this tab
+          closes. Keep the tab open, or copy the dates somewhere safe.
+        </Alert>
+      )}
       <section className="rounded-3xl border border-line bg-card p-4 shadow-card sm:p-6">
         <h2 className="font-display text-xl font-semibold text-ink">Add an assignment</h2>
         <div className="mt-4 grid gap-4 sm:grid-cols-4">
           <Field label="Assignment" htmlFor="dl-title" className="sm:col-span-2">
-            <input id="dl-title" className="input-base" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Chapter 4 problems" />
+            <input id="dl-title" className="input-base" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={160} placeholder="Chapter 4 problems" />
           </Field>
           <Field label="Course" htmlFor="dl-course">
-            <input id="dl-course" className="input-base" value={course} onChange={(e) => setCourse(e.target.value)} placeholder="PHY 101" />
+            <input id="dl-course" className="input-base" value={course} onChange={(e) => setCourse(e.target.value)} maxLength={80} placeholder="PHY 101" />
           </Field>
           <Field label="Due date" htmlFor="dl-due">
             <input id="dl-due" className="input-base" type="date" value={due} onChange={(e) => setDue(e.target.value)} />

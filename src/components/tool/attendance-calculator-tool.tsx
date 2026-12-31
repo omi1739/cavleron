@@ -78,7 +78,7 @@ export function AttendanceCalculatorTool() {
                 {attendedValue} of {totalValue} classes · requirement {stats.requiredPercent}%
               </p>
             </div>
-            {stats.percent >= stats.requiredPercent ? (
+            {stats.meets ? (
               <Alert
                 tone="success"
                 title={`You can still miss ${stats.canMiss} more class${stats.canMiss === 1 ? "" : "es"}`}
@@ -91,7 +91,8 @@ export function AttendanceCalculatorTool() {
                 tone="warning"
                 title={`Attend ${stats.mustAttend} more class${stats.mustAttend === 1 ? "" : "es"} in a row`}
               >
-                Attending {stats.mustAttend} consecutive classes brings you back up to {stats.requiredPercent}%.
+                Attending {stats.mustAttend} consecutive class{stats.mustAttend === 1 ? "" : "es"} brings you back up
+                to {stats.requiredPercent}%.
               </Alert>
             ) : (
               <Alert tone="error" title="100% can no longer be reached">

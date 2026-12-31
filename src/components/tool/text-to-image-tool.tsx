@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Button, Divider, Field, Segmented, Toggle } from "@/components/ui";
+import { Alert, Button, Divider, Field, Segmented, Toggle } from "@/components/ui";
 import { downloadBlob } from "@/lib/download";
 
 type CanvasPreset = "square" | "story" | "landscape" | "a4" | "custom";
@@ -96,6 +96,7 @@ export function TextToImageTool() {
   const [showBorder, setShowBorder] = useState(true);
   const [format, setFormat] = useState<ExportFormat>("png");
   const [fontsReady, setFontsReady] = useState(0);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -179,7 +180,20 @@ export function TextToImageTool() {
     const quality = format === "png" ? undefined : 0.92;
     canvas.toBlob(
       (blob) => {
-        if (blob) downloadBlob(blob, `text-image-${dimensions.width}x${dimensions.height}.${format === "jpeg" ? "jpg" : format}`);
+        if (!blob) {
+          setExportError("The image could not be created. Please try again.");
+          return;
+        }
+        // Browsers without WebP encoding silently fall back to PNG — never
+        // save PNG bytes under a .webp name.
+        if (blob.type && blob.type !== mime) {
+          setExportError(
+            `This browser cannot export ${format.toUpperCase()} files. Choose PNG or JPG instead.`,
+          );
+          return;
+        }
+        setExportError(null);
+        downloadBlob(blob, `text-image-${dimensions.width}x${dimensions.height}.${format === "jpeg" ? "jpg" : format}`);
       },
       mime,
       quality,
@@ -405,7 +419,10 @@ export function TextToImageTool() {
                 ariaLabel="Export format"
                 size="sm"
                 value={format}
-                onChange={setFormat}
+                onChange={(value) => {
+                  setFormat(value);
+                  setExportError(null);
+                }}
                 options={[
                   { value: "png", label: "PNG" },
                   { value: "jpeg", label: "JPG" },
@@ -413,6 +430,11 @@ export function TextToImageTool() {
                 ]}
               />
             </Field>
+            {exportError && (
+              <Alert tone="warning" title="Export not available">
+                {exportError}
+              </Alert>
+            )}
             <Button className="w-full" icon="download" onClick={handleDownload}>
               Download {format === "jpeg" ? "JPG" : format.toUpperCase()}
             </Button>

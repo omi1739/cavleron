@@ -809,7 +809,7 @@ export function parseImageMetadata(bytes: Uint8Array): ImageMetadataReport {
   return report;
 }
 
-/** Update a report's stored orientation from a browser-decoded image when EXIF was absent. */
+/** Human-readable label for a supported image format ("JPEG", "PNG", "WebP"). */
 export function formatMetadataFormat(format: MetadataFormat): string {
   return format === "jpeg" ? "JPEG" : format === "png" ? "PNG" : "WebP";
 }

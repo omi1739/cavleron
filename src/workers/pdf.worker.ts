@@ -792,7 +792,7 @@ async function loadBengaliFont(bold: boolean): Promise<ArrayBuffer> {
   const path = bold ? "/fonts/NotoSansBengali-Bold.ttf" : "/fonts/NotoSansBengali-Regular.ttf";
   const response = await fetch(path);
   if (!response.ok) {
-    throw new Error("The Bangla font file could not be loaded. Check your connection and try again.");
+    throw new Error("The Bangla font file is missing from this site. Reload the page and try again.");
   }
   const buffer = await response.arrayBuffer();
   bengaliFontCache.set(key, buffer);

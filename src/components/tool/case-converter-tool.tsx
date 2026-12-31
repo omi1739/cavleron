@@ -8,7 +8,20 @@ import { CASE_OPTIONS, convertCase, type CaseStyle } from "@/lib/study/text";
 export function CaseConverterTool() {
   const [text, setText] = useState("");
   const [style, setStyle] = useState<CaseStyle>("title");
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
   const output = convertCase(text, style);
+
+  async function copyOutput() {
+    try {
+      if (!navigator.clipboard) throw new Error("clipboard unavailable");
+      await navigator.clipboard.writeText(output);
+      setCopyState("copied");
+    } catch {
+      // Clipboard access can be blocked (insecure context, older WebKit, permissions).
+      setCopyState("failed");
+    }
+    window.setTimeout(() => setCopyState("idle"), 2400);
+  }
 
   return (
     <div className="space-y-4">
@@ -66,19 +79,24 @@ export function CaseConverterTool() {
             />
           </div>
         </div>
-        <div className="mt-3 flex flex-wrap gap-2">
+        <div className="mt-3 flex flex-wrap items-center gap-2">
           <Button
             variant="secondary"
             size="sm"
             icon="copy"
             disabled={!output}
-            onClick={() => void navigator.clipboard?.writeText(output)}
+            onClick={() => void copyOutput()}
           >
-            Copy converted text
+            {copyState === "copied" ? "Copied" : "Copy converted text"}
           </Button>
           <Button variant="ghost" size="sm" icon="trash" disabled={!text} onClick={() => setText("")}>
             Clear
           </Button>
+          {copyState === "failed" && (
+            <p role="status" className="text-xs font-medium text-danger">
+              The browser blocked copying — select the text and press Ctrl+C.
+            </p>
+          )}
         </div>
       </section>
     </div>
