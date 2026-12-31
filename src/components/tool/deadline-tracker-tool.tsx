@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Alert, Badge, Button, Field, IconButton } from "@/components/ui";
 import { useLocalStorageState } from "@/lib/hooks/use-local-storage";
 import {
@@ -22,6 +22,14 @@ export function DeadlineTrackerTool() {
   const [course, setCourse] = useState("");
   const [due, setDue] = useState(localDateString(new Date()));
   const [error, setError] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+
+  // Refresh the "days left" badges on their own, so a tab left open overnight
+  // does not keep showing yesterday's countdown.
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const add = () => {
     const cleanTitle = title.trim();
@@ -88,7 +96,7 @@ export function DeadlineTrackerTool() {
           </h2>
           <ul className="mt-4 space-y-2.5">
             {entries.map((entry) => {
-              const dueInfo = describeDue(entry.due);
+              const dueInfo = describeDue(entry.due, new Date(now));
               return (
                 <li
                   key={entry.id}

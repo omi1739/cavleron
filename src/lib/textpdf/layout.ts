@@ -190,15 +190,25 @@ export function wrapTextLines(
       lines.push([]);
       continue;
     }
+    // Keep the paragraph's own leading indentation (lists, poems, drafts);
+    // trim() would otherwise throw it away completely.
+    const indentWidth = Math.min(24, paragraph.length - paragraph.trimStart().length);
     const words = paragraph.trim().split(/\s+/);
     let lineChars: StyledChar[] = [];
     let lineWidth = 0;
+    let hasWord = false;
 
     const flush = () => {
       lines.push(mergeChars(lineChars));
       lineChars = [];
       lineWidth = 0;
+      hasWord = false;
     };
+
+    if (indentWidth > 0) {
+      for (let index = 0; index < indentWidth; index += 1) lineChars.push({ ch: " ", script: "latin" });
+      lineWidth = indentWidth * spaceWidth;
+    }
 
     for (const word of words) {
       const wordChars: StyledChar[] = Array.from(word).map((ch) => ({ ch, script: charScript(ch) }));
@@ -206,7 +216,7 @@ export function wrapTextLines(
       const wordRuns = mergeChars(wordChars);
       const wordWidth = measureRuns(wordRuns, fontSize, measure);
 
-      if (lineChars.length > 0) {
+      if (hasWord) {
         if (lineWidth + spaceWidth + wordWidth <= maxWidth) {
           lineChars.push({ ch: " ", script: "latin" });
           lineChars.push(...wordChars);
@@ -219,6 +229,7 @@ export function wrapTextLines(
       if (wordWidth <= maxWidth) {
         lineChars.push(...wordChars);
         lineWidth = wordWidth;
+        hasWord = true;
         continue;
       }
 
@@ -228,6 +239,7 @@ export function wrapTextLines(
         if (lineChars.length > 0 && lineWidth + charWidth > maxWidth) flush();
         lineChars.push(item);
         lineWidth += charWidth;
+        hasWord = true;
       }
     }
     if (lineChars.length > 0) flush();

@@ -1679,6 +1679,48 @@ await step("GPA calculator, attendance calculator and word counter give correct 
   await page.close();
 });
 
+console.log("\nGenerators");
+await step("QR preview renders Bangla content and every barcode format draws bars", async () => {
+  const page = await openPage();
+  const tracker = trackPageErrors(page);
+
+  // QR: non-Latin content must actually reach the preview canvas.
+  await page.goto(`${BASE}/qr-code-generator/`, { waitUntil: "load" });
+  await page.locator("#qr-text").fill("বাংলা টেকসুইকিট");
+  await page.locator('canvas[aria-label="QR code preview"]').waitFor({ timeout: 15000 });
+  const qr = await page.locator('canvas[aria-label="QR code preview"]').evaluate((node) => {
+    const ctx = node.getContext("2d");
+    if (!ctx || !node.width) return { width: 0, dark: 0 };
+    const data = ctx.getImageData(0, 0, node.width, node.height).data;
+    let dark = 0;
+    for (let index = 0; index < data.length; index += 4) if (data[index] < 128) dark += 1;
+    return { width: node.width, dark };
+  });
+  assert(qr.width > 0 && qr.dark > 200, `QR preview looks blank (${qr.width}px wide, ${qr.dark} dark pixels)`);
+  const svgDl = await downloadByClick(page, page.getByRole("button", { name: "Download SVG (vector)" }));
+  assert(svgDl.suggested.endsWith(".svg"), `unexpected SVG filename ${svgDl.suggested}`);
+  assert(svgDl.bytes.toString("utf8").includes("<svg"), "QR SVG download is not SVG markup");
+
+  // Barcode: UPC-A used to throw ("UPCA is not a function") because JsBarcode
+  // registers the encoder as `UPC`.
+  await page.goto(`${BASE}/barcode-generator/`, { waitUntil: "load" });
+  for (const format of ["CODE128", "CODE39", "EAN13", "EAN8", "UPCA", "ITF14"]) {
+    await page.locator("#bc-format").selectOption(format);
+    await until(
+      async () => {
+        const bars = await page
+          .locator('svg[aria-label="Barcode preview"]')
+          .evaluate((node) => node.querySelectorAll("rect").length);
+        return bars > 5;
+      },
+      { message: `${format} barcode preview`, timeout: 10000 },
+    );
+  }
+  assert((await page.getByText("Could not draw barcode").count()) === 0, "a barcode format failed to render");
+  tracker.assertClean("generators");
+  await page.close();
+});
+
 console.log("\nService worker");
 await step("Registers the service worker on the home page", async () => {
   const swContext = await browser.newContext({ viewport: { width: 1000, height: 700 } });

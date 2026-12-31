@@ -86,6 +86,16 @@ describe("wrapTextLines", () => {
     expect(lines[0].map((run) => run.script)).toEqual(["latin", "bengali", "latin"]);
     expect(lines[0].map((run) => run.text)).toEqual(["Hi ", "বাংলা", " there"]);
   });
+
+  it("keeps the leading indentation of a paragraph", () => {
+    const lines = wrapTextLines("    indented line\nnext", 500, 10, measure);
+    expect(lines[0].map((run) => run.text).join("")).toBe("    indented line");
+    expect(lines[1].map((run) => run.text).join("")).toBe("next");
+    // The indent must not push the line over the width limit.
+    const indented = wrapTextLines("    word", 100, 10, measure);
+    const width = indented[0].reduce((sum, run) => sum + measure(run.text, run.script, 10), 0);
+    expect(width).toBeLessThanOrEqual(100);
+  });
 });
 
 describe("layoutTextToPages", () => {
