@@ -1,5 +1,8 @@
 import { ToolError, toToolError } from "../errors";
 import type {
+  AnnotatePdfPayload,
+  AssemblePageOp,
+  ExtractGroup,
   IdCardPdfOptions,
   IdCardSide,
   ImagesToPdfInput,
@@ -7,6 +10,7 @@ import type {
   MergePagePayload,
   MergeSourcePayload,
   PdfExportResult,
+  PdfImagePage,
   PdfWorkerRequest,
   PdfWorkerResponse,
 } from "./types";
@@ -20,6 +24,11 @@ export interface PdfFileResult {
   blob: Blob;
   pageCount: number;
   size: number;
+}
+
+export interface PdfMultiFileResult {
+  files: Array<{ name: string; blob: Blob; pageCount: number; size: number }>;
+  pageCount: number;
 }
 
 interface PendingEntry {
@@ -86,11 +95,11 @@ function toFileResult(result: PdfExportResult): PdfFileResult {
   };
 }
 
-function post<T extends PdfWorkerRequest>(
+function postRaw<T extends PdfWorkerRequest>(
   build: (id: number) => T,
   transfer: Transferable[],
   onProgress?: (progress: PdfProgress) => void,
-): Promise<PdfFileResult> {
+): Promise<PdfExportResult> {
   let instance: Worker;
   try {
     instance = getWorker();
@@ -99,12 +108,8 @@ function post<T extends PdfWorkerRequest>(
   }
 
   const id = (counter += 1);
-  return new Promise<PdfFileResult>((resolve, reject) => {
-    pending.set(id, {
-      onProgress,
-      resolve: (result) => resolve(toFileResult(result)),
-      reject,
-    });
+  return new Promise<PdfExportResult>((resolve, reject) => {
+    pending.set(id, { onProgress, resolve, reject });
     try {
       instance.postMessage(build(id), transfer);
     } catch (error) {
@@ -112,6 +117,14 @@ function post<T extends PdfWorkerRequest>(
       reject(toToolError(error));
     }
   });
+}
+
+async function post<T extends PdfWorkerRequest>(
+  build: (id: number) => T,
+  transfer: Transferable[],
+  onProgress?: (progress: PdfProgress) => void,
+): Promise<PdfFileResult> {
+  return toFileResult(await postRaw(build, transfer, onProgress));
 }
 
 /** Cancel any running PDF job by terminating the worker (its memory is freed immediately). */
@@ -157,4 +170,61 @@ export function createIdCardPdf(
     transfer,
     onProgress,
   );
+}
+
+/** Extract one or more page groups from a PDF. Each group becomes its own PDF file. */
+export async function extractPdfPages(
+  bytes: ArrayBuffer,
+  groups: ExtractGroup[],
+  onProgress?: (progress: PdfProgress) => void,
+): Promise<PdfMultiFileResult> {
+  const raw = await postRaw((id) => ({ id, type: "extractPages", payload: { bytes, groups } }), [bytes], onProgress);
+  const files = (raw.files ?? []).map((file) => ({
+    name: file.name,
+    blob: new Blob([file.buffer], { type: "application/pdf" }),
+    pageCount: file.pageCount,
+    size: file.size,
+  }));
+  return { files, pageCount: raw.pageCount };
+}
+
+/** Assemble a PDF from page operations: keep, reorder, rotate and duplicate source pages, or add blank pages. */
+export function assemblePdf(
+  bytes: ArrayBuffer | null,
+  ops: AssemblePageOp[],
+  title: string | undefined,
+  onProgress?: (progress: PdfProgress) => void,
+): Promise<PdfFileResult> {
+  const transfer: Transferable[] = bytes ? [bytes] : [];
+  return post((id) => ({ id, type: "assemblePdf", payload: { bytes, ops, title } }), transfer, onProgress);
+}
+
+/** Build a PDF whose pages are full-bleed images with exact point dimensions. */
+export function createPdfFromImagePages(
+  pages: PdfImagePage[],
+  title: string | undefined,
+  onProgress?: (progress: PdfProgress) => void,
+): Promise<PdfFileResult> {
+  return post(
+    (id) => ({ id, type: "imagePagesPdf", payload: { pages, title } }),
+    pages.map((page) => page.bytes),
+    onProgress,
+  );
+}
+
+/** Re-save a PDF with a compacted cross-reference table (lossless for page content). */
+export function optimizePdf(bytes: ArrayBuffer, onProgress?: (progress: PdfProgress) => void): Promise<PdfFileResult> {
+  return post((id) => ({ id, type: "optimizePdf", payload: { bytes } }), [bytes], onProgress);
+}
+
+/** Add watermarks, page numbers and text/shape/image annotations to a PDF. */
+export function annotatePdf(
+  payload: AnnotatePdfPayload,
+  onProgress?: (progress: PdfProgress) => void,
+): Promise<PdfFileResult> {
+  const transfer: Transferable[] = [payload.bytes];
+  for (const stamp of payload.stamps ?? []) {
+    if (stamp.kind === "image") transfer.push(stamp.spec.bytes);
+  }
+  return post((id) => ({ id, type: "annotatePdf", payload }), transfer, onProgress);
 }

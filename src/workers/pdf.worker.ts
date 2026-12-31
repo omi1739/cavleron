@@ -7,14 +7,23 @@
  * - mergePdfs: copies the chosen pages, in the chosen order and rotation,
  *   from several PDFs into one document.
  */
-import { PDFDocument, degrees, type PDFPage } from "pdf-lib";
+import { PDFDocument, StandardFonts, degrees, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { IMAGE_MIME, type ImageKind } from "../lib/files";
 import type {
+  AnnotatePdfPayload,
+  AnnotationStamp,
+  AssemblePageOp,
+  AssemblePdfPayload,
+  ExtractPagesPayload,
   IdCardPdfPayload,
   IdCardSide,
+  ImagePagesPdfPayload,
   ImagesToPdfPayload,
   MergePdfsPayload,
+  OptimizePdfPayload,
+  PdfAnchor,
   PdfExportResult,
+  PdfFileOutput,
   PdfImageQuality,
   PdfWorkerRequest,
   PdfWorkerResponse,
@@ -380,9 +389,433 @@ async function handleIdCardPdf(id: number, payload: IdCardPdfPayload): Promise<P
   return { buffer: toTransferable(bytes), pageCount: pdf.getPageCount(), size: bytes.byteLength };
 }
 
+/* ───────────────────────────── Shared document helpers ───────────────────────────── */
+
+const MAX_PAGES = 1500;
+
+async function loadSourcePdf(bytes: ArrayBuffer, name: string): Promise<PDFDocument> {
+  try {
+    return await PDFDocument.load(bytes, { updateMetadata: false });
+  } catch (error) {
+    if (isEncryptedError(error)) {
+      throw new Error(
+        `“${name}” is password-protected or encrypted. Remove the password in a PDF app you trust, then add the unlocked copy.`,
+      );
+    }
+    throw new Error(`“${name}” could not be read as a PDF. It may be damaged.`);
+  }
+}
+
+function newPdfDocument(title: string): Promise<PDFDocument> {
+  return PDFDocument.create().then((pdf) => {
+    pdf.setProducer("Student Toolkit");
+    pdf.setCreator("Student Toolkit");
+    pdf.setTitle(title);
+    return pdf;
+  });
+}
+
+function normalizeRotation(value: number): number {
+  return ((Math.round(value / 90) * 90) % 360 + 360) % 360;
+}
+
+/* ───────────────────────────── PDF Split ───────────────────────────── */
+
+async function handleExtractPages(id: number, payload: ExtractPagesPayload): Promise<PdfExportResult> {
+  const { bytes, groups } = payload;
+  if (!groups || groups.length === 0) throw new Error("Choose at least one page range to extract.");
+  const source = await loadSourcePdf(bytes, "This PDF");
+  const pageCount = source.getPageCount();
+
+  report(id, 6, "Opening PDF…");
+  const files: PdfFileOutput[] = [];
+  for (let index = 0; index < groups.length; index += 1) {
+    const group = groups[index];
+    if (!group.pages || group.pages.length === 0) {
+      throw new Error("A page range is empty. Check the page numbers and try again.");
+    }
+    const indexes = group.pages.map((page) => {
+      const pageIndex = page - 1;
+      if (!Number.isInteger(pageIndex) || pageIndex < 0 || pageIndex >= pageCount) {
+        throw new Error(`Page ${page} does not exist — this PDF has ${pageCount} page${pageCount === 1 ? "" : "s"}.`);
+      }
+      return pageIndex;
+    });
+    const output = await newPdfDocument("Extracted pages");
+    const copied = await output.copyPages(source, indexes);
+    for (const page of copied) output.addPage(page);
+    const saved = await output.save();
+    files.push({
+      name: group.name || `pages-${index + 1}.pdf`,
+      buffer: toTransferable(saved),
+      pageCount: indexes.length,
+      size: saved.byteLength,
+    });
+    report(id, 8 + Math.round(((index + 1) / groups.length) * 86), `Building PDF ${index + 1} of ${groups.length}…`);
+  }
+
+  return { buffer: new ArrayBuffer(0), pageCount: files.reduce((sum, file) => sum + file.pageCount, 0), size: 0, files };
+}
+
+/* ───────────────────────────── Page manager ───────────────────────────── */
+
+async function handleAssemblePdf(id: number, payload: AssemblePdfPayload): Promise<PdfExportResult> {
+  const { bytes, ops, title } = payload;
+  if (!ops || ops.length === 0) throw new Error("Keep at least one page before saving the PDF.");
+  if (ops.length > MAX_PAGES) throw new Error(`A PDF can hold at most ${MAX_PAGES} pages in this tool.`);
+  const needsSource = ops.some((op) => op.kind === "source");
+  const source = needsSource ? await loadSourcePdf(bytes ?? new ArrayBuffer(0), "This PDF") : null;
+  const sourcePages = source?.getPageCount() ?? 0;
+  if (!needsSource && !bytes && ops.every((op) => op.kind === "blank")) {
+    // A brand-new blank-page PDF is allowed.
+  } else if (needsSource && !source) {
+    throw new Error("The source PDF is missing.");
+  }
+
+  const output = await newPdfDocument(title || "Edited PDF");
+  report(id, 6, "Building pages…");
+  for (let index = 0; index < ops.length; index += 1) {
+    const op: AssemblePageOp = ops[index];
+    if (op.kind === "blank") {
+      const width = Math.max(18, Math.min(14_400, op.widthPt));
+      const height = Math.max(18, Math.min(14_400, op.heightPt));
+      output.addPage([width, height]);
+    } else {
+      if (!source) throw new Error("The source PDF is missing.");
+      if (!Number.isInteger(op.pageIndex) || op.pageIndex < 0 || op.pageIndex >= sourcePages) {
+        throw new Error("A page in the list no longer exists in the source PDF. Reset and try again.");
+      }
+      const [copied] = await output.copyPages(source, [op.pageIndex]);
+      const extra = normalizeRotation(op.rotation ?? 0);
+      if (extra !== 0) {
+        const existing = copied.getRotation().angle;
+        copied.setRotation(degrees(normalizeRotation(existing + extra)));
+      }
+      output.addPage(copied);
+    }
+    report(id, 8 + Math.round(((index + 1) / ops.length) * 76), `Placing page ${index + 1} of ${ops.length}…`);
+  }
+
+  report(id, 88, "Saving PDF…");
+  const saved = await output.save();
+  return { buffer: toTransferable(saved), pageCount: output.getPageCount(), size: saved.byteLength };
+}
+
+/* ───────────────────────────── Image pages → PDF ───────────────────────────── */
+
+async function handleImagePagesPdf(id: number, payload: ImagePagesPdfPayload): Promise<PdfExportResult> {
+  const { pages, title } = payload;
+  if (!pages || pages.length === 0) throw new Error("There are no pages to place in the PDF.");
+  if (pages.length > MAX_PAGES) throw new Error(`A PDF can hold at most ${MAX_PAGES} pages in this tool.`);
+  const output = await newPdfDocument(title || "Document");
+  report(id, 5, "Building PDF…");
+  for (let index = 0; index < pages.length; index += 1) {
+    const item = pages[index];
+    let embedded;
+    try {
+      const raw = new Uint8Array(item.bytes);
+      embedded = item.kind === "png" ? await output.embedPng(raw) : await output.embedJpg(raw);
+    } catch {
+      throw new Error("One of the page images could not be added to the PDF. Try exporting the pages again.");
+    }
+    const width = Math.max(18, Math.min(14_400, item.widthPt));
+    const height = Math.max(18, Math.min(14_400, item.heightPt));
+    const page = output.addPage([width, height]);
+    page.drawImage(embedded, { x: 0, y: 0, width, height });
+    report(id, 6 + Math.round(((index + 1) / pages.length) * 82), `Placing page ${index + 1} of ${pages.length}…`);
+  }
+  report(id, 92, "Saving PDF…");
+  const saved = await output.save();
+  return { buffer: toTransferable(saved), pageCount: output.getPageCount(), size: saved.byteLength };
+}
+
+/* ───────────────────────────── Lossless re-save ───────────────────────────── */
+
+async function handleOptimizePdf(id: number, payload: OptimizePdfPayload): Promise<PdfExportResult> {
+  report(id, 12, "Opening PDF…");
+  const pdf = await loadSourcePdf(payload.bytes, "This PDF");
+  const pageCount = pdf.getPageCount();
+  if (pageCount === 0) throw new Error("This PDF has no pages.");
+  report(id, 45, "Rebuilding the file structure…");
+  // Re-saving with object streams packs the cross-reference data and drops unused
+  // objects; it never touches page content, so text stays selectable.
+  const saved = await pdf.save({ useObjectStreams: true, addDefaultPage: false });
+  report(id, 96);
+  return { buffer: toTransferable(saved), pageCount, size: saved.byteLength };
+}
+
+/* ───────────────────────────── Annotations ───────────────────────────── */
+
+function hexToRgb(hex: string): { r: number; g: number; b: number } {
+  const clean = /^#[0-9a-fA-F]{6}$/.test(hex) ? hex.slice(1) : "000000";
+  return {
+    r: parseInt(clean.slice(0, 2), 16) / 255,
+    g: parseInt(clean.slice(2, 4), 16) / 255,
+    b: parseInt(clean.slice(4, 6), 16) / 255,
+  };
+}
+
+function parseColor(hex: string) {
+  const { r, g, b } = hexToRgb(hex);
+  return rgb(r, g, b);
+}
+
+function clampNumber(value: number, min: number, max: number, fallback: number): number {
+  if (!Number.isFinite(value)) return fallback;
+  return Math.max(min, Math.min(max, value));
+}
+
+function pageList(spec: "all" | number[], pageCount: number): number[] {
+  if (spec === "all") return Array.from({ length: pageCount }, (_, index) => index);
+  const seen = new Set<number>();
+  const out: number[] = [];
+  for (const page of spec) {
+    if (Number.isInteger(page) && page >= 1 && page <= pageCount && !seen.has(page)) {
+      seen.add(page);
+      out.push(page - 1);
+    }
+  }
+  return out;
+}
+
+function anchorPosition(anchor: PdfAnchor, pageWidth: number, pageHeight: number, textWidth: number, textHeight: number, margin: number): { x: number; y: number } {
+  const left = margin;
+  const centerX = (pageWidth - textWidth) / 2;
+  const right = pageWidth - margin - textWidth;
+  const bottom = margin;
+  const middleY = (pageHeight - textHeight) / 2;
+  const top = pageHeight - margin - textHeight;
+  switch (anchor) {
+    case "top-left":
+      return { x: left, y: top };
+    case "top-center":
+      return { x: centerX, y: top };
+    case "top-right":
+      return { x: right, y: top };
+    case "middle-left":
+      return { x: left, y: middleY };
+    case "center":
+      return { x: centerX, y: middleY };
+    case "middle-right":
+      return { x: right, y: middleY };
+    case "bottom-left":
+      return { x: left, y: bottom };
+    case "bottom-center":
+      return { x: centerX, y: bottom };
+    case "bottom-right":
+    default:
+      return { x: right, y: bottom };
+  }
+}
+
+async function handleAnnotatePdf(id: number, payload: AnnotatePdfPayload): Promise<PdfExportResult> {
+  const pdf = await loadSourcePdf(payload.bytes, "This PDF");
+  const pageCount = pdf.getPageCount();
+  if (pageCount === 0) throw new Error("This PDF has no pages.");
+  report(id, 6, "Opening PDF…");
+
+  const regular = await pdf.embedFont(StandardFonts.Helvetica);
+  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const pages = pdf.getPages();
+
+  // 1. Watermark
+  if (payload.watermark && payload.watermark.text.trim()) {
+    const wm = payload.watermark;
+    const text = wm.text.trim().slice(0, 200);
+    const size = clampNumber(wm.fontSize, 6, 360, 60);
+    const opacity = clampNumber(wm.opacity, 0.02, 0.9, 0.18);
+    const angle = clampNumber(wm.angle, -180, 180, 45);
+    const color = parseColor(wm.colorHex);
+    const font = bold;
+    const width = font.widthOfTextAtSize(text, size);
+    const height = size * 0.72;
+    const radians = (angle * Math.PI) / 180;
+    const cos = Math.cos(radians);
+    const sin = Math.sin(radians);
+    const targets = pageList(wm.pages, pageCount);
+    for (const pageIndex of targets) {
+      const page = pages[pageIndex];
+      const { width: pw, height: ph } = page.getSize();
+      const drawCentered = (cx: number, cy: number) => {
+        page.drawText(text, {
+          x: cx - (width / 2) * cos + (height / 2) * sin,
+          y: cy - (width / 2) * sin - (height / 2) * cos,
+          size,
+          font,
+          color,
+          opacity,
+          rotate: degrees(angle),
+        });
+      };
+      if (wm.tile) {
+        const stepX = width * 1.6;
+        const stepY = size * 5.5;
+        let row = 0;
+        for (let y = stepY / 2; y < ph + stepY; y += stepY) {
+          const offset = row % 2 === 0 ? 0 : stepX / 2;
+          for (let x = -stepX + offset; x < pw + stepX; x += stepX) drawCentered(x, y);
+          row += 1;
+        }
+      } else {
+        drawCentered(pw / 2, ph / 2);
+      }
+    }
+    report(id, 30, "Adding watermark…");
+  }
+
+  // 2. Page numbers
+  if (payload.pageNumbers && payload.pageNumbers.format.trim()) {
+    const spec = payload.pageNumbers;
+    const size = clampNumber(spec.fontSize, 5, 72, 11);
+    const color = parseColor(spec.colorHex);
+    const margin = clampNumber(spec.marginMm, 0, 60, 12) * MM_TO_PT;
+    const startAt = Math.round(clampNumber(spec.startAt, 0, 100000, 1));
+    const targets = pageList(spec.pages, pageCount);
+    let printed = startAt;
+    for (const pageIndex of targets) {
+      const page = pages[pageIndex];
+      const { width: pw, height: ph } = page.getSize();
+      const label = spec.format
+        .slice(0, 120)
+        .replace(/\{n\}/gi, String(printed))
+        .replace(/\{total\}/gi, String(pageCount));
+      printed += 1;
+      const textWidth = regular.widthOfTextAtSize(label, size);
+      const textHeight = size * 0.72;
+      const pos = anchorPosition(spec.anchor, pw, ph, textWidth, textHeight, margin);
+      page.drawText(label, { x: pos.x, y: pos.y, size, font: regular, color });
+    }
+    report(id, 48, "Adding page numbers…");
+  }
+
+  // 3. Stamps (text, rectangles, images/signatures)
+  const stamps: AnnotationStamp[] = payload.stamps ?? [];
+  for (let index = 0; index < stamps.length; index += 1) {
+    const stamp = stamps[index];
+    const pageIndex = stamp.spec.page - 1;
+    if (!Number.isInteger(pageIndex) || pageIndex < 0 || pageIndex >= pageCount) {
+      throw new Error(`An annotation is placed on page ${stamp.spec.page}, which does not exist.`);
+    }
+    const page = pages[pageIndex];
+    const { width: pw, height: ph } = page.getSize();
+
+    if (stamp.kind === "text") {
+      const spec = stamp.spec;
+      const text = spec.text.replace(/\s+/g, " ").trim().slice(0, 500);
+      if (!text) continue;
+      let size = clampNumber(spec.fontSize, 5, 200, 16);
+      const x = (clampNumber(spec.xPct, 0, 100, 5) / 100) * pw;
+      const yTop = (clampNumber(spec.yPct, 0, 100, 5) / 100) * ph;
+      const maxWidth = (clampNumber(spec.maxWidthPct, 1, 100, 90) / 100) * pw;
+      let textWidth = regular.widthOfTextAtSize(text, size);
+      if (textWidth > maxWidth) {
+        size = Math.max(4, size * (maxWidth / textWidth));
+        textWidth = regular.widthOfTextAtSize(text, size);
+      }
+      const drawX = Math.min(Math.max(0, x), Math.max(0, pw - textWidth));
+      const drawY = Math.min(Math.max(0, ph - yTop - size), Math.max(0, ph - size));
+      page.drawText(text, { x: drawX, y: drawY, size, font: regular, color: parseColor(spec.colorHex) });
+    } else if (stamp.kind === "rect") {
+      const spec = stamp.spec;
+      const xPct = clampNumber(spec.xPct, 0, 100, 10);
+      const yPct = clampNumber(spec.yPct, 0, 100, 10);
+      const wPct = clampNumber(spec.wPct, 0.5, 100 - xPct, 30);
+      const hPct = clampNumber(spec.hPct, 0.5, 100 - yPct, 10);
+      const width = (wPct / 100) * pw;
+      const height = (hPct / 100) * ph;
+      const x = (xPct / 100) * pw;
+      const y = ph - (yPct / 100) * ph - height;
+      const strokeWidth = clampNumber(spec.strokeWidth, 0, 30, 1.5);
+      const hasFill = spec.fillHex !== null && /^#[0-9a-fA-F]{6}$/.test(spec.fillHex);
+      const fillOpacity = clampNumber(spec.fillOpacity, 0.02, 1, 1);
+      page.drawRectangle({
+        x,
+        y,
+        width,
+        height,
+        color: hasFill ? parseColor(spec.fillHex as string) : undefined,
+        opacity: hasFill ? fillOpacity : undefined,
+        borderColor: strokeWidth > 0 ? parseColor(spec.strokeHex) : undefined,
+        borderWidth: strokeWidth > 0 ? strokeWidth : undefined,
+        borderOpacity: strokeWidth > 0 ? 1 : undefined,
+      });
+    } else {
+      const spec = stamp.spec;
+      let embedded;
+      try {
+        const raw = new Uint8Array(spec.bytes);
+        embedded = spec.kind === "png" ? await pdf.embedPng(raw) : await pdf.embedJpg(raw);
+      } catch {
+        throw new Error("An annotation image could not be added. Use a PNG or JPG image and try again.");
+      }
+      const xPct = clampNumber(spec.xPct, 0, 100, 10);
+      const yPct = clampNumber(spec.yPct, 0, 100, 10);
+      const maxWPct = Math.max(2, Math.min(100 - xPct, clampNumber(spec.wPct, 2, 100, 30)));
+      const width = (maxWPct / 100) * pw;
+      const proportionalHeight = heightFromRatio(embedded.width, embedded.height, width);
+      const height = Math.min(proportionalHeight, ph - (yPct / 100) * ph);
+      const finalWidth = proportionalHeight > 0 ? width * (height / proportionalHeight) : width;
+      const x = (xPct / 100) * pw;
+      const y = ph - (yPct / 100) * ph - height;
+      page.drawImage(embedded, {
+        x,
+        y,
+        width: finalWidth,
+        height,
+        opacity: clampNumber(spec.opacity, 0.05, 1, 1),
+      });
+    }
+    report(id, 52 + Math.round(((index + 1) / Math.max(1, stamps.length)) * 34), `Adding annotation ${index + 1} of ${stamps.length}…`);
+  }
+
+  if (payload.title) pdf.setTitle(payload.title);
+  report(id, 90, "Saving PDF…");
+  const saved = await pdf.save();
+  return { buffer: toTransferable(saved), pageCount, size: saved.byteLength };
+}
+
+function heightFromRatio(imageWidth: number, imageHeight: number, targetWidth: number): number {
+  if (imageWidth <= 0 || imageHeight <= 0) return targetWidth;
+  return (targetWidth * imageHeight) / imageWidth;
+}
+
 /* ───────────────────────────── Message handling ───────────────────────────── */
 
 let queue: Promise<void> = Promise.resolve();
+
+const ERROR_FALLBACKS: Record<PdfWorkerRequest["type"], string> = {
+  imagesToPdf: "The PDF could not be created. Try fewer images or a lower quality setting.",
+  mergePdfs: "The PDFs could not be merged. Try removing the file that failed and adding it again.",
+  idCardPdf: "The ID card PDF could not be created. Try a lower image quality or a different page size.",
+  extractPages: "The pages could not be extracted. Check the page numbers and try again.",
+  assemblePdf: "The edited PDF could not be saved. Try fewer pages or reload the file and try again.",
+  imagePagesPdf: "The PDF could not be built from these pages. Try a lower quality setting.",
+  optimizePdf: "This PDF could not be re-saved. It may be damaged or encrypted.",
+  annotatePdf: "The annotations could not be added. Try removing the last change and try again.",
+};
+
+async function runRequest(request: PdfWorkerRequest): Promise<PdfExportResult> {
+  switch (request.type) {
+    case "imagesToPdf":
+      return handleImagesToPdf(request.id, request.payload);
+    case "mergePdfs":
+      return handleMergePdfs(request.id, request.payload);
+    case "idCardPdf":
+      return handleIdCardPdf(request.id, request.payload);
+    case "extractPages":
+      return handleExtractPages(request.id, request.payload);
+    case "assemblePdf":
+      return handleAssemblePdf(request.id, request.payload);
+    case "imagePagesPdf":
+      return handleImagePagesPdf(request.id, request.payload);
+    case "optimizePdf":
+      return handleOptimizePdf(request.id, request.payload);
+    case "annotatePdf":
+      return handleAnnotatePdf(request.id, request.payload);
+    default:
+      throw new Error("Unknown PDF request.");
+  }
+}
 
 scope.addEventListener("message", (event: MessageEvent<PdfWorkerRequest>) => {
   const request = event.data;
@@ -390,28 +823,17 @@ scope.addEventListener("message", (event: MessageEvent<PdfWorkerRequest>) => {
 
   queue = queue.then(async () => {
     try {
-      const result =
-        request.type === "imagesToPdf"
-          ? await handleImagesToPdf(request.id, request.payload)
-          : request.type === "mergePdfs"
-            ? await handleMergePdfs(request.id, request.payload)
-            : await handleIdCardPdf(request.id, request.payload);
-
+      const result = await runRequest(request);
       report(request.id, 100);
       const message: PdfWorkerResponse = { id: request.id, type: "done", result };
-      scope.postMessage(message, [result.buffer]);
+      const transfers: Transferable[] = [result.buffer];
+      if (result.files) for (const file of result.files) transfers.push(file.buffer);
+      scope.postMessage(message, transfers);
     } catch (error) {
       const message: PdfWorkerResponse = {
         id: request.id,
         type: "error",
-        message: friendlyError(
-          error,
-          request.type === "imagesToPdf"
-            ? "The PDF could not be created. Try fewer images or a lower quality setting."
-            : request.type === "idCardPdf"
-              ? "The ID card PDF could not be created. Try a lower image quality or a different page size."
-              : "The PDFs could not be merged. Try removing the file that failed and adding it again.",
-        ),
+        message: friendlyError(error, ERROR_FALLBACKS[request.type] ?? "The PDF could not be processed. Please try again."),
       };
       scope.postMessage(message);
     }

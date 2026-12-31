@@ -6,7 +6,7 @@
  *   which never passes through this worker.
  * - Same-origin GET requests only; cross-origin requests are ignored.
  */
-const VERSION = "student-toolkit-v4";
+const VERSION = "student-toolkit-v5";
 const STATIC_CACHE = `${VERSION}-static`;
 const PAGE_CACHE = `${VERSION}-pages`;
 const PRECACHE_URLS = ["/"];
@@ -42,6 +42,8 @@ function isStaticAsset(url) {
     url.pathname.startsWith("/icons/") ||
     url.pathname === "/pdf.worker.min.mjs" ||
     url.pathname === "/vendor/opencv.js" ||
+    url.pathname.startsWith("/vendor/tesseract/") ||
+    url.pathname.startsWith("/fonts/") ||
     url.pathname === "/manifest.webmanifest" ||
     url.pathname === "/favicon.ico" ||
     url.pathname === "/og-image.png"

@@ -28,3 +28,9 @@
 /vendor/opencv.js
   Cache-Control: public, max-age=31536000, immutable
   Content-Type: text/javascript; charset=utf-8
+
+/vendor/tesseract/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/fonts/*
+  Cache-Control: public, max-age=31536000, immutable

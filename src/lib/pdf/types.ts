@@ -34,6 +34,15 @@ export interface PdfExportResult {
   pageCount: number;
   /** Final byte length (same as buffer.byteLength, kept for convenience). */
   size: number;
+  /** Several output PDFs from one job (PDF split). Empty buffer when used. */
+  files?: PdfFileOutput[];
+}
+
+export interface PdfFileOutput {
+  name: string;
+  buffer: ArrayBuffer;
+  pageCount: number;
+  size: number;
 }
 
 /* ───────────────────────────── PDF Merge ───────────────────────────── */
@@ -87,12 +96,161 @@ export interface IdCardPdfPayload {
   options: IdCardPdfOptions;
 }
 
+/* ───────────────────────────── PDF Split ───────────────────────────── */
+
+export interface ExtractGroup {
+  /** File name for the output PDF (no path). */
+  name: string;
+  /** 1-based page numbers in the source document. */
+  pages: number[];
+}
+
+export interface ExtractPagesPayload {
+  bytes: ArrayBuffer;
+  groups: ExtractGroup[];
+}
+
+/* ───────────────────────────── Page manager ───────────────────────────── */
+
+export type AssemblePageOp =
+  | {
+      kind: "source";
+      /** 0-based page index in the source PDF. */
+      pageIndex: number;
+      /** Extra clockwise rotation on top of the page's existing rotation. */
+      rotation?: number;
+    }
+  | { kind: "blank"; widthPt: number; heightPt: number };
+
+export interface AssemblePdfPayload {
+  /** Source PDF; may be null when every op is a blank page. */
+  bytes: ArrayBuffer | null;
+  ops: AssemblePageOp[];
+  title?: string;
+}
+
+/* ───────────────────────────── Image pages → PDF ───────────────────────────── */
+
+export interface PdfImagePage {
+  bytes: ArrayBuffer;
+  kind: "jpeg" | "png";
+  widthPt: number;
+  heightPt: number;
+}
+
+export interface ImagePagesPdfPayload {
+  pages: PdfImagePage[];
+  title?: string;
+}
+
+/* ───────────────────────────── Lossless re-save ───────────────────────────── */
+
+export interface OptimizePdfPayload {
+  bytes: ArrayBuffer;
+}
+
+/* ───────────────────────────── Annotations ───────────────────────────── */
+
+export type PdfAnchor =
+  | "top-left"
+  | "top-center"
+  | "top-right"
+  | "middle-left"
+  | "center"
+  | "middle-right"
+  | "bottom-left"
+  | "bottom-center"
+  | "bottom-right";
+
+export interface WatermarkSpec {
+  text: string;
+  /** Font size in points. */
+  fontSize: number;
+  colorHex: string;
+  /** 0.02 – 0.8 */
+  opacity: number;
+  /** Counter-clockwise angle in degrees. */
+  angle: number;
+  tile: boolean;
+  /** "all" or 1-based page numbers. */
+  pages: "all" | number[];
+}
+
+export interface PageNumberSpec {
+  /** Supports {n} (current page number) and {total} (page count). */
+  format: string;
+  anchor: PdfAnchor;
+  fontSize: number;
+  colorHex: string;
+  marginMm: number;
+  pages: "all" | number[];
+  /** Number printed on the first numbered page. */
+  startAt: number;
+}
+
+export interface TextStampSpec {
+  text: string;
+  /** 1-based page number. */
+  page: number;
+  /** Top-left position as a percentage of page width/height. */
+  xPct: number;
+  yPct: number;
+  fontSize: number;
+  colorHex: string;
+  /** Shrink the text if it would be wider than this share of the page. */
+  maxWidthPct: number;
+}
+
+export interface RectStampSpec {
+  /** 1-based page number. */
+  page: number;
+  xPct: number;
+  yPct: number;
+  wPct: number;
+  hPct: number;
+  strokeHex: string;
+  /** 0 hides the border. */
+  strokeWidth: number;
+  fillHex: string | null;
+  fillOpacity: number;
+}
+
+export interface ImageStampSpec {
+  /** 1-based page number. */
+  page: number;
+  xPct: number;
+  yPct: number;
+  /** Width as a share of the page width; height follows the image's aspect ratio. */
+  wPct: number;
+  opacity: number;
+  bytes: ArrayBuffer;
+  kind: "jpeg" | "png";
+}
+
+export type AnnotationStamp =
+  | { kind: "text"; spec: TextStampSpec }
+  | { kind: "rect"; spec: RectStampSpec }
+  | { kind: "image"; spec: ImageStampSpec };
+
+export interface AnnotatePdfPayload {
+  bytes: ArrayBuffer;
+  watermark?: WatermarkSpec | null;
+  pageNumbers?: PageNumberSpec | null;
+  stamps?: AnnotationStamp[];
+  title?: string;
+}
+
 /* ───────────────────────────── Worker messages ───────────────────────────── */
 
 export type PdfWorkerRequest =
   | { id: number; type: "imagesToPdf"; payload: ImagesToPdfPayload }
   | { id: number; type: "mergePdfs"; payload: MergePdfsPayload }
-  | { id: number; type: "idCardPdf"; payload: IdCardPdfPayload };
+  | { id: number; type: "idCardPdf"; payload: IdCardPdfPayload }
+  | { id: number; type: "extractPages"; payload: ExtractPagesPayload }
+  | { id: number; type: "assemblePdf"; payload: AssemblePdfPayload }
+  | { id: number; type: "imagePagesPdf"; payload: ImagePagesPdfPayload }
+  | { id: number; type: "optimizePdf"; payload: OptimizePdfPayload }
+  | { id: number; type: "annotatePdf"; payload: AnnotatePdfPayload };
 
 export type PdfWorkerResponse =
   | { id: number; type: "progress"; value: number; label?: string }

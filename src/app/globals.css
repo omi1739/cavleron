@@ -1,5 +1,27 @@
 @import "tailwindcss";
 
+/*
+ * Print/canvas copies of Noto Sans Bengali (SIL OFL, see public/fonts/OFL-NotoSansBengali.txt).
+ * next/font already self-hosts the site fonts; these local files are used by the
+ * Canvas API (poster designer, text-to-image, text-to-PDF Bangla lines) where CSS
+ * class names are not available.
+ */
+@font-face {
+  font-family: "Noto Sans Bengali Print";
+  src: url("/fonts/NotoSansBengali-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Noto Sans Bengali Print";
+  src: url("/fonts/NotoSansBengali-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
 @theme {
   --font-sans: var(--font-manrope), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-display: var(--font-newsreader), Georgia, "Times New Roman", serif;
