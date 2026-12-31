@@ -4,6 +4,7 @@ import { useMemo, useRef, useState } from "react";
 import { Alert, Badge, Button, IconButton, ProgressBar, Segmented } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { FileDropzone } from "@/components/tool/file-dropzone";
+import { ScanCameraSession } from "@/components/tool/scan-camera-session";
 import { downloadBlob } from "@/lib/download";
 import { getErrorMessage } from "@/lib/errors";
 import { IMAGE_LABEL, LIMITS, inspectImage, validateImageFile, type ImageKind } from "@/lib/files";
@@ -159,6 +160,7 @@ export function ImagesToPdfTool() {
   const [issues, setIssues] = useState<string[]>([]);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [scanning, setScanning] = useState(false);
 
   const [pageSize, setPageSize] = useState<PdfPageSizeOption>("a4");
   const [orientation, setOrientation] = useState<PdfOrientationOption>("auto");
@@ -356,15 +358,32 @@ export function ImagesToPdfTool() {
 
       {items.length === 0 ? (
         <div className="rounded-3xl border border-line bg-card p-4 shadow-card sm:p-6">
-          <FileDropzone
-            accept={ACCEPT}
-            multiple
-            onFiles={(files) => void addFiles(files)}
-            title={adding ? "Checking images…" : "Drop images here, or tap to choose them"}
-            hint="JPG, PNG or WebP · up to 50 MB each · up to 50 images in one PDF"
-            icon="imageToPdf"
-            disabled={adding}
-          />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <button
+              type="button"
+              onClick={() => setScanning(true)}
+              disabled={adding}
+              className="flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-brand/40 bg-brand-soft/40 px-5 py-8 text-center transition-colors hover:border-brand focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-brand disabled:pointer-events-none disabled:opacity-60 sm:py-10"
+            >
+              <span className="grid h-12 w-12 place-items-center rounded-xl bg-brand text-white">
+                <Icon name="scan" className="h-5 w-5" />
+              </span>
+              <span className="text-[15px] font-semibold text-ink">Scan with camera</span>
+              <span className="max-w-md text-xs leading-relaxed text-ink-soft">
+                Open the camera, shoot one page or a whole batch, and every photo is cropped and cleaned up before it
+                becomes a page.
+              </span>
+            </button>
+            <FileDropzone
+              accept={ACCEPT}
+              multiple
+              onFiles={(files) => void addFiles(files)}
+              title={adding ? "Checking images…" : "Drop images here, or tap to choose them"}
+              hint="JPG, PNG or WebP · up to 50 MB each · up to 50 images in one PDF"
+              icon="imageToPdf"
+              disabled={adding}
+            />
+          </div>
           <ul className="mt-4 grid gap-2 text-sm text-ink-soft sm:grid-cols-3">
             <li className="flex items-center gap-2">
               <Icon name="check" className="h-4 w-4 shrink-0 text-brand" /> Reorder, rotate or remove pages before export
@@ -528,16 +547,29 @@ export function ImagesToPdfTool() {
 
           {/* Page list */}
           <section aria-label="Images in this PDF" className="space-y-4">
-            <FileDropzone
-              accept={ACCEPT}
-              multiple
-              compact
-              onFiles={(files) => void addFiles(files)}
-              title={adding ? "Checking images…" : "Add more images"}
-              hint={`Up to ${LIMITS.MAX_IMAGES_TO_PDF} images per PDF · JPG, PNG or WebP · 50 MB each`}
-              icon="plus"
-              disabled={adding || running}
-            />
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch">
+              <div className="min-w-0 flex-1">
+                <FileDropzone
+                  accept={ACCEPT}
+                  multiple
+                  compact
+                  onFiles={(files) => void addFiles(files)}
+                  title={adding ? "Checking images…" : "Add more images"}
+                  hint={`Up to ${LIMITS.MAX_IMAGES_TO_PDF} images per PDF · JPG, PNG or WebP · 50 MB each`}
+                  icon="plus"
+                  disabled={adding || running}
+                />
+              </div>
+              <Button
+                variant="secondary"
+                icon="scan"
+                className="sm:self-center"
+                onClick={() => setScanning(true)}
+                disabled={adding || running}
+              >
+                Scan with camera
+              </Button>
+            </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-bold text-ink">
@@ -574,6 +606,16 @@ export function ImagesToPdfTool() {
             </p>
           </section>
         </div>
+      )}
+
+      {scanning && (
+        <ScanCameraSession
+          onDone={(files) => {
+            setScanning(false);
+            void addFiles(files);
+          }}
+          onCancel={() => setScanning(false)}
+        />
       )}
     </div>
   );

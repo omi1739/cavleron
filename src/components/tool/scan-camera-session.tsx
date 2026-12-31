@@ -1,0 +1,1163 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Icon } from "@/components/icons";
+import { Spinner } from "@/components/ui";
+import { cx } from "@/lib/cx";
+import { getErrorMessage } from "@/lib/errors";
+import { LIMITS, inspectImage, validateImageFile, type ImageKind } from "@/lib/files";
+import { cancelScanProcessing, detectDocumentQuad, renderScanPage } from "@/lib/scanner/client";
+import type { ScanAdjustments, ScanFilter } from "@/lib/scanner/enhance";
+import { EMPTY_MARKS, applyPageMarks, type PageMarks } from "@/lib/scanner/marks";
+import {
+  QUAD_CORNER_KEYS,
+  insetQuad,
+  quadArea,
+  suggestRotation,
+  type Quad,
+} from "@/lib/scanner/math";
+import { SCAN_PAGE_EDGE } from "@/lib/scanner/types";
+import { describeCameraError } from "./camera-capture";
+import { ScanPageEditor, type ScanEditorValue } from "./scan-page-editor";
+
+const ACCEPT = "image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp";
+const MAX_SHOTS = LIMITS.MAX_IMAGES_TO_PDF;
+
+/** How long to wait between two live edge-detection runs. */
+const LIVE_INTERVAL_MS = 620;
+/** Longest side of the viewfinder frame grabbed for live detection. */
+const LIVE_FRAME_EDGE = 720;
+/** Corner movement (normalised) below which two outlines count as the same. */
+const STABLE_TOLERANCE = 0.03;
+/** Consecutive steady outlines before Auto mode fires the shutter. */
+const STABLE_FRAMES = 3;
+/** Pause after an auto-capture so the next page can be put in place. */
+const AUTO_CAPTURE_COOLDOWN_MS = 1800;
+/** Mean brightness (0–255) below which Auto flash switches the light on. */
+const DARK_THRESHOLD = 62;
+const BRIGHT_THRESHOLD = 96;
+
+type CaptureMode = "single" | "batch" | "auto";
+type CameraState = "starting" | "live" | "failed";
+type TorchMode = "auto" | "on" | "off";
+
+interface ShotPage {
+  blob: Blob;
+  url: string;
+  width: number;
+  height: number;
+}
+
+interface Shot {
+  id: string;
+  file: File;
+  kind: ImageKind;
+  /** Object URL of the raw capture, used for the thumbnail strip. */
+  url: string;
+  /** Pixel size of the source photo — needed for auto-rotation. */
+  width: number;
+  height: number;
+  quad: Quad;
+  /** True once edge detection has been attempted for this shot. */
+  checked: boolean;
+  detected: boolean;
+  note: string | null;
+  filter: ScanFilter;
+  adjust: ScanAdjustments;
+  /** Watermark and signature stamped onto the page when it is rendered. */
+  marks: PageMarks;
+  status: "processing" | "ready" | "failed";
+  page: ShotPage | null;
+}
+
+export interface ScanCameraSessionProps {
+  /** Called with one File per page when the user taps Done. */
+  onDone: (files: File[]) => void;
+  /** Called when the camera is closed without capturing anything. */
+  onCancel: () => void;
+}
+
+let idCounter = 0;
+const nextId = () => {
+  idCounter += 1;
+  return `shot-${Date.now().toString(36)}-${idCounter}`;
+};
+
+function isCancelled(error: unknown): boolean {
+  return Boolean(error && typeof error === "object" && (error as { code?: string }).code === "cancelled");
+}
+
+/* ───────────────────────────── shutter feedback ───────────────────────────── */
+
+let audioContext: AudioContext | null = null;
+
+/** Short synthesized click — no audio file is loaded and the mic is never used. */
+function playShutterSound() {
+  try {
+    const Ctor =
+      window.AudioContext ??
+      (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctor) return;
+    if (!audioContext) audioContext = new Ctor();
+    const context = audioContext;
+    if (context.state === "suspended") void context.resume();
+    const start = context.currentTime;
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
+    oscillator.type = "square";
+    oscillator.frequency.setValueAtTime(1180, start);
+    oscillator.frequency.exponentialRampToValueAtTime(190, start + 0.07);
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(0.13, start + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.11);
+    oscillator.connect(gain);
+    gain.connect(context.destination);
+    oscillator.start(start);
+    oscillator.stop(start + 0.13);
+  } catch {
+    /* Sound is a nicety — never block a capture on it. */
+  }
+}
+
+function tickHaptic() {
+  try {
+    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") navigator.vibrate(15);
+  } catch {
+    /* Not every browser exposes vibration. */
+  }
+}
+
+/* ───────────────────────────── frame helpers ───────────────────────────── */
+
+/** Grab the current video frame as a JPEG, scaled so its longest side is `maxEdge`. */
+function grabFrame(video: HTMLVideoElement, maxEdge: number): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    const longest = Math.max(video.videoWidth, video.videoHeight);
+    if (!longest) {
+      resolve(null);
+      return;
+    }
+    const scale = Math.min(1, maxEdge / longest);
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+    canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      resolve(null);
+      return;
+    }
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    canvas.toBlob((blob) => resolve(blob), "image/jpeg", 0.72);
+  });
+}
+
+const lumaCanvas = typeof document === "undefined" ? null : document.createElement("canvas");
+if (lumaCanvas) {
+  lumaCanvas.width = 32;
+  lumaCanvas.height = 32;
+}
+
+/** Mean brightness of a down-scaled frame — used by the Auto flash mode. */
+function measureLuminance(video: HTMLVideoElement): number | null {
+  if (!lumaCanvas) return null;
+  const ctx = lumaCanvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return null;
+  try {
+    ctx.drawImage(video, 0, 0, lumaCanvas.width, lumaCanvas.height);
+    const { data } = ctx.getImageData(0, 0, lumaCanvas.width, lumaCanvas.height);
+    let total = 0;
+    for (let index = 0; index < data.length; index += 4) {
+      total += 0.299 * data[index] + 0.587 * data[index + 1] + 0.114 * data[index + 2];
+    }
+    return total / (data.length / 4);
+  } catch {
+    return null;
+  }
+}
+
+/** True when every corner of two outlines sits within `tolerance` of the other. */
+function quadsClose(a: Quad, b: Quad, tolerance: number): boolean {
+  return QUAD_CORNER_KEYS.every(
+    (key) => Math.abs(a[key].x - b[key].x) <= tolerance && Math.abs(a[key].y - b[key].y) <= tolerance,
+  );
+}
+
+const BUTTON_BASE =
+  "inline-flex select-none items-center justify-center gap-2 rounded-full font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 disabled:pointer-events-none disabled:opacity-55";
+
+/**
+ * CamScanner-style capture session: a full-screen camera with Single, Batch and
+ * Auto shooting, live page-edge detection drawn over the viewfinder, automatic
+ * shutter fire once the page is steady, automatic upright rotation, and a
+ * thumbnail strip you can tap to adjust any page before it becomes a PDF page.
+ *
+ * The camera is only switched on while this component is mounted, and the
+ * microphone is never requested. Nothing leaves the device.
+ */
+export function ScanCameraSession({ onDone, onCancel }: ScanCameraSessionProps) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const shotsRef = useRef<Shot[]>([]);
+  const queueRef = useRef<string[]>([]);
+  const pumpingRef = useRef(false);
+  const stampRef = useRef(Date.now().toString(36));
+  const flashTimerRef = useRef<number | null>(null);
+
+  const [cameraState, setCameraState] = useState<CameraState>("starting");
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [facing, setFacing] = useState<"environment" | "user">("environment");
+  const [hasTorch, setHasTorch] = useState(false);
+  const [torchOn, setTorchOn] = useState(false);
+  const [torchMode, setTorchMode] = useState<TorchMode>("auto");
+  const [flash, setFlash] = useState(false);
+  const [soundOn, setSoundOn] = useState(true);
+  const [autoRotate, setAutoRotate] = useState(true);
+
+  const [mode, setMode] = useState<CaptureMode>("single");
+  const [shots, setShots] = useState<Shot[]>([]);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const [liveQuad, setLiveQuad] = useState<Quad | null>(null);
+  const [liveDetected, setLiveDetected] = useState(false);
+  const [steady, setSteady] = useState(0);
+  const [stageSize, setStageSize] = useState({ width: 0, height: 0 });
+  const [videoSize, setVideoSize] = useState({ width: 0, height: 0 });
+
+  // Mirrors used by the timed loops so they never restart on every render.
+  const modeRef = useRef(mode);
+  const autoRotateRef = useRef(autoRotate);
+  const soundRef = useRef(soundOn);
+  const editingRef = useRef<string | null>(editingId);
+  const torchModeRef = useRef(torchMode);
+  const torchOnRef = useRef(torchOn);
+  const stableRef = useRef(0);
+  const previousQuadRef = useRef<Quad | null>(null);
+  const lastCaptureRef = useRef(0);
+  modeRef.current = mode;
+  autoRotateRef.current = autoRotate;
+  soundRef.current = soundOn;
+  editingRef.current = editingId;
+  torchModeRef.current = torchMode;
+  torchOnRef.current = torchOn;
+
+  /* ───────────────────────────── camera ───────────────────────────── */
+
+  const stopStream = useCallback(() => {
+    const stream = streamRef.current;
+    streamRef.current = null;
+    if (stream) for (const track of stream.getTracks()) track.stop();
+    if (videoRef.current) videoRef.current.srcObject = null;
+    setTorchOn(false);
+    torchOnRef.current = false;
+    setHasTorch(false);
+    setVideoSize({ width: 0, height: 0 });
+  }, []);
+
+  const startCamera = useCallback(
+    async (requested: "environment" | "user") => {
+      setCameraError(null);
+      setCameraState("starting");
+      stopStream();
+      if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+        setCameraError(
+          "This browser does not offer camera access. You can still pick photos from your gallery instead.",
+        );
+        setCameraState("failed");
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          // Video only: the microphone is never requested.
+          audio: false,
+          video: {
+            facingMode: { ideal: requested },
+            width: { ideal: 1920 },
+            height: { ideal: 1080 },
+          },
+        });
+        streamRef.current = stream;
+        const video = videoRef.current;
+        if (video) {
+          video.srcObject = stream;
+          await video.play().catch(() => undefined);
+          setVideoSize({ width: video.videoWidth, height: video.videoHeight });
+        }
+        const track = stream.getVideoTracks()[0];
+        const capabilities = track?.getCapabilities?.() as (MediaTrackCapabilities & { torch?: boolean }) | undefined;
+        setHasTorch(Boolean(capabilities?.torch));
+        const settings = track?.getSettings?.() as { facingMode?: string } | undefined;
+        setFacing(settings?.facingMode === "user" ? "user" : "environment");
+        setCameraState("live");
+      } catch (err) {
+        stopStream();
+        setCameraError(describeCameraError(err));
+        setCameraState("failed");
+      }
+    },
+    [stopStream],
+  );
+
+  const switchCamera = () => {
+    const next = facing === "environment" ? "user" : "environment";
+    setFacing(next);
+    setLiveQuad(null);
+    setLiveDetected(false);
+    void startCamera(next);
+  };
+
+  const applyTorch = useCallback(async (on: boolean) => {
+    const track = streamRef.current?.getVideoTracks()[0];
+    if (!track) return;
+    try {
+      await track.applyConstraints({ advanced: [{ torch: on }] } as unknown as MediaTrackConstraints);
+      setTorchOn(on);
+      torchOnRef.current = on;
+    } catch {
+      setHasTorch(false);
+    }
+  }, []);
+
+  const cycleTorch = () => setTorchMode((current) => (current === "auto" ? "on" : current === "on" ? "off" : "auto"));
+
+  /* ───────────────────────────── shots ───────────────────────────── */
+
+  const commitShots = useCallback((next: Shot[]) => {
+    shotsRef.current = next;
+    setShots(next);
+  }, []);
+
+  const updateShot = useCallback(
+    (id: string, patch: Partial<Shot> | ((shot: Shot) => Partial<Shot>)) => {
+      const next = shotsRef.current.map((shot) =>
+        shot.id === id ? { ...shot, ...(typeof patch === "function" ? patch(shot) : patch) } : shot,
+      );
+      commitShots(next);
+    },
+    [commitShots],
+  );
+
+  /** Detect the page outline, then perspective-correct and enhance the shot. */
+  const pump = useCallback(async () => {
+    if (pumpingRef.current) return;
+    pumpingRef.current = true;
+    try {
+      while (queueRef.current.length > 0) {
+        const id = queueRef.current[0];
+        const shot = shotsRef.current.find((item) => item.id === id);
+        if (!shot) {
+          queueRef.current.shift();
+          continue;
+        }
+
+        let quad = shot.quad;
+        let detected = false;
+        let note: string | null = null;
+        try {
+          const found = await detectDocumentQuad(shot.file, shot.kind, "document");
+          quad = found.quad;
+          detected = found.detected;
+          note = found.warning ?? null;
+        } catch (err) {
+          if (isCancelled(err)) {
+            updateShot(id, { status: "failed", note: "Processing was cancelled." });
+            queueRef.current.shift();
+            continue;
+          }
+          // No outline found — fall back to the photo as it is.
+        }
+        updateShot(id, { quad, detected, checked: true, note });
+
+        try {
+          const rotation = autoRotateRef.current ? suggestRotation(quad, shot.width, shot.height) : 0;
+          const rendered = await renderScanPage(shot.file, shot.kind, {
+            quad,
+            filter: shot.filter,
+            adjust: shot.adjust,
+            rotation,
+            maxEdge: SCAN_PAGE_EDGE,
+            output: { format: "jpeg", quality: 0.92 },
+          });
+          const page = await applyPageMarks(rendered.blob, shot.marks);
+          updateShot(id, {
+            status: "ready",
+            page: { blob: page, url: URL.createObjectURL(page), width: rendered.width, height: rendered.height },
+          });
+        } catch (err) {
+          updateShot(id, {
+            status: "failed",
+            note: isCancelled(err) ? "Processing was cancelled." : getErrorMessage(err, "This photo could not be processed."),
+          });
+        } finally {
+          queueRef.current.shift();
+        }
+      }
+    } finally {
+      pumpingRef.current = false;
+    }
+  }, [updateShot]);
+
+  const addShot = useCallback(
+    (file: File, kind: ImageKind, queue: boolean, width: number, height: number) => {
+      if (shotsRef.current.length >= MAX_SHOTS) {
+        setNotice(`One PDF can hold up to ${MAX_SHOTS} images. Create your PDF, then start a new scan for more pages.`);
+        return null;
+      }
+      const shot: Shot = {
+        id: nextId(),
+        file,
+        kind,
+        url: URL.createObjectURL(file),
+        width,
+        height,
+        quad: insetQuad(0.05),
+        checked: false,
+        detected: false,
+        note: null,
+        filter: "auto",
+        adjust: {},
+        marks: EMPTY_MARKS,
+        status: queue ? "processing" : "ready",
+        page: null,
+      };
+      commitShots([...shotsRef.current, shot]);
+      if (queue) {
+        queueRef.current.push(shot.id);
+        void pump();
+      }
+      return shot;
+    },
+    [commitShots, pump],
+  );
+
+  const removeShot = useCallback(
+    (id: string) => {
+      const doomed = shotsRef.current.find((item) => item.id === id);
+      if (doomed) {
+        URL.revokeObjectURL(doomed.url);
+        if (doomed.page) URL.revokeObjectURL(doomed.page.url);
+      }
+      queueRef.current = queueRef.current.filter((queued) => queued !== id);
+      commitShots(shotsRef.current.filter((item) => item.id !== id));
+      setEditingId((current) => (current === id ? null : current));
+    },
+    [commitShots],
+  );
+
+  const capture = useCallback(() => {
+    const video = videoRef.current;
+    if (!video || !video.videoWidth || !video.videoHeight) return;
+    const canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      setNotice("Your browser could not capture the camera frame. Try again, or use the gallery.");
+      return;
+    }
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+    if (soundRef.current) playShutterSound();
+    tickHaptic();
+    setFlash(true);
+    if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
+    flashTimerRef.current = window.setTimeout(() => setFlash(false), 200);
+
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) {
+          setNotice("The photo could not be saved from the camera. Please try again.");
+          return;
+        }
+        setNotice(null);
+        const file = new File([blob], `capture-${Date.now()}.jpg`, { type: "image/jpeg" });
+        const shot = addShot(file, "jpeg", modeRef.current !== "single", canvas.width, canvas.height);
+        // Single mode reviews the photo straight away, like CamScanner.
+        if (shot && modeRef.current === "single") setEditingId(shot.id);
+      },
+      "image/jpeg",
+      0.93,
+    );
+  }, [addShot]);
+
+  const captureRef = useRef(capture);
+  captureRef.current = capture;
+
+  const importFiles = useCallback(
+    async (files: File[]) => {
+      for (const file of files) {
+        try {
+          const validated = await validateImageFile(file);
+          const info = await inspectImage(file, validated.kind);
+          const shot = addShot(file, validated.kind, true, info.width, info.height);
+          if (shot && modeRef.current === "single" && shotsRef.current.length === 1) setEditingId(shot.id);
+        } catch (err) {
+          setNotice(getErrorMessage(err, `“${file.name}” could not be added.`));
+        }
+      }
+    },
+    [addShot],
+  );
+
+  const editing = editingId ? shots.find((shot) => shot.id === editingId) ?? null : null;
+
+  const saveEdit = useCallback(
+    async (shot: Shot, value: ScanEditorValue) => {
+      setSaving(true);
+      try {
+        const rotation = autoRotateRef.current ? suggestRotation(value.quad, shot.width, shot.height) : 0;
+        const rendered = await renderScanPage(shot.file, shot.kind, {
+          quad: value.quad,
+          filter: value.filter,
+          adjust: value.adjust,
+          rotation,
+          maxEdge: SCAN_PAGE_EDGE,
+          output: { format: "jpeg", quality: 0.92 },
+        });
+        const blob = await applyPageMarks(rendered.blob, value.marks);
+        const url = URL.createObjectURL(blob);
+        const previous = shotsRef.current.find((item) => item.id === shot.id)?.page;
+        if (previous) URL.revokeObjectURL(previous.url);
+        updateShot(shot.id, {
+          quad: value.quad,
+          filter: value.filter,
+          adjust: value.adjust,
+          detected: value.detected,
+          note: value.note,
+          marks: value.marks,
+          checked: true,
+          status: "ready",
+          page: { blob, url, width: rendered.width, height: rendered.height },
+        });
+        setEditingId(null);
+        setNotice(null);
+      } catch (err) {
+        if (!isCancelled(err)) {
+          setNotice(getErrorMessage(err, "The page could not be saved. Please try again."));
+        }
+      } finally {
+        setSaving(false);
+      }
+    },
+    [updateShot],
+  );
+
+  const busyCount = shots.filter((shot) => shot.status === "processing").length;
+  const canFinish = shots.length > 0 && busyCount === 0;
+
+  const finish = useCallback(() => {
+    const list = shotsRef.current;
+    if (list.length === 0) {
+      onCancel();
+      return;
+    }
+    if (list.some((shot) => shot.status === "processing")) return;
+    const stamp = stampRef.current;
+    const files = list.map((shot, index) => {
+      const name = `scan-${stamp}-${index + 1}`;
+      if (shot.page) return new File([shot.page.blob], `${name}.jpg`, { type: "image/jpeg" });
+      const extension = shot.kind === "png" ? "png" : shot.kind === "webp" ? "webp" : "jpg";
+      return new File([shot.file], `${name}.${extension}`, { type: shot.file.type });
+    });
+    onDone(files);
+  }, [onDone]);
+
+  /* ───────────────────────── live edge detection ───────────────────────── */
+
+  useEffect(() => {
+    if (cameraState !== "live") return;
+    let alive = true;
+    let running = false;
+    let timerId = 0;
+
+    const schedule = (delay: number) => {
+      window.clearTimeout(timerId);
+      if (alive) timerId = window.setTimeout(() => void tick(), delay);
+    };
+
+    const tick = async () => {
+      if (!alive || running) return;
+      // Pause while pages are being processed or the crop screen is open.
+      if (queueRef.current.length > 0 || pumpingRef.current || editingRef.current) {
+        stableRef.current = 0;
+        previousQuadRef.current = null;
+        setSteady(0);
+        setLiveQuad(null);
+        setLiveDetected(false);
+        schedule(400);
+        return;
+      }
+      const video = videoRef.current;
+      if (!video || !video.videoWidth) {
+        schedule(400);
+        return;
+      }
+
+      running = true;
+      const started = performance.now();
+      try {
+        const frame = await grabFrame(video, LIVE_FRAME_EDGE);
+        if (!frame) return;
+        const found = await detectDocumentQuad(frame, "jpeg", "document");
+        if (!alive) return;
+
+        setLiveQuad(found.quad);
+        setLiveDetected(found.detected);
+
+        const heldStill =
+          found.detected &&
+          quadArea(found.quad) >= 0.12 &&
+          quadsClose(previousQuadRef.current ?? found.quad, found.quad, STABLE_TOLERANCE);
+        stableRef.current = heldStill ? Math.min(5, stableRef.current + 1) : 1;
+        previousQuadRef.current = found.quad;
+        setSteady(stableRef.current);
+
+        if (
+          modeRef.current === "auto" &&
+          stableRef.current >= STABLE_FRAMES &&
+          performance.now() - lastCaptureRef.current > AUTO_CAPTURE_COOLDOWN_MS
+        ) {
+          lastCaptureRef.current = performance.now();
+          stableRef.current = 0;
+          previousQuadRef.current = null;
+          setSteady(0);
+          captureRef.current();
+        }
+      } catch {
+        if (!alive) return;
+        setLiveQuad(null);
+        setLiveDetected(false);
+        stableRef.current = 0;
+        previousQuadRef.current = null;
+        setSteady(0);
+      } finally {
+        running = false;
+        if (alive) schedule(Math.max(0, LIVE_INTERVAL_MS - (performance.now() - started)));
+      }
+    };
+
+    schedule(250);
+    return () => {
+      alive = false;
+      window.clearTimeout(timerId);
+    };
+  }, [cameraState]);
+
+  /* ─────────────────────────── auto flash ─────────────────────────── */
+
+  useEffect(() => {
+    if (cameraState !== "live" || !hasTorch) return;
+    let alive = true;
+    let timerId = 0;
+
+    const tick = async () => {
+      if (!alive) return;
+      const current = torchModeRef.current;
+      if (current === "on" && !torchOnRef.current) await applyTorch(true);
+      else if (current === "off" && torchOnRef.current) await applyTorch(false);
+      else if (current === "auto" && !editingRef.current) {
+        const video = videoRef.current;
+        if (video && video.videoWidth) {
+          const luma = measureLuminance(video);
+          if (luma !== null) {
+            if (luma < DARK_THRESHOLD && !torchOnRef.current) await applyTorch(true);
+            else if (luma > BRIGHT_THRESHOLD && torchOnRef.current) await applyTorch(false);
+          }
+        }
+      }
+      if (alive) timerId = window.setTimeout(() => void tick(), 1500);
+    };
+
+    void tick();
+    return () => {
+      alive = false;
+      window.clearTimeout(timerId);
+    };
+  }, [cameraState, hasTorch, torchMode, applyTorch]);
+
+  /* ───────────────────────────── lifecycle ───────────────────────────── */
+
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    void startCamera("environment");
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      stopStream();
+      cancelScanProcessing();
+      if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
+      for (const shot of shotsRef.current) {
+        URL.revokeObjectURL(shot.url);
+        if (shot.page) URL.revokeObjectURL(shot.page.url);
+      }
+      shotsRef.current = [];
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      if (editingId) setEditingId(null);
+      else finish();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [finish, editingId]);
+
+  // Track the viewfinder box so the live outline can be drawn over `object-cover`.
+  useEffect(() => {
+    const node = stageRef.current;
+    if (!node || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect;
+      if (rect) setStageSize({ width: rect.width, height: rect.height });
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  const closeOrFinish = () => {
+    if (shotsRef.current.length === 0) onCancel();
+    else finish();
+  };
+
+  /** Where the video frame actually lands inside the (possibly cropped) stage. */
+  const overlayBox = useMemo(() => {
+    const { width: stageWidth, height: stageHeight } = stageSize;
+    const { width: frameWidth, height: frameHeight } = videoSize;
+    if (!stageWidth || !stageHeight || !frameWidth || !frameHeight) return null;
+    const scale = Math.max(stageWidth / frameWidth, stageHeight / frameHeight);
+    const width = frameWidth * scale;
+    const height = frameHeight * scale;
+    return { left: (stageWidth - width) / 2, top: (stageHeight - height) / 2, width, height };
+  }, [stageSize, videoSize]);
+
+  const outline = useMemo(() => {
+    if (!liveQuad) return null;
+    return QUAD_CORNER_KEYS.map((key) => `${(liveQuad[key].x * 100).toFixed(2)},${(liveQuad[key].y * 100).toFixed(2)}`).join(" ");
+  }, [liveQuad]);
+
+  const settled = steady >= STABLE_FRAMES;
+  const statusPill = (() => {
+    if (cameraState !== "live") return null;
+    if (!liveDetected) return { text: "Point the camera at the whole page", tone: "idle" as const };
+    if (mode === "auto") {
+      return settled
+        ? { text: "Hold steady — capturing…", tone: "ready" as const }
+        : { text: "Page found — hold steady", tone: "found" as const };
+    }
+    return { text: "Page found — drag the corners after you shoot", tone: "found" as const };
+  })();
+
+  const strip = shots.map((shot, index) => {
+    const busy = shot.status === "processing";
+    return (
+      <li key={shot.id} className="relative shrink-0">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => setEditingId(shot.id)}
+          aria-label={`Adjust page ${index + 1}${busy ? " (still processing)" : ""}`}
+          className={cx(
+            "block h-16 w-12 overflow-hidden rounded-md border bg-black/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3ec9a4]",
+            shot.status === "failed" ? "border-[#ff9d94]/70" : "border-white/25",
+            busy ? "cursor-wait" : "hover:border-[#3ec9a4]",
+          )}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={shot.url} alt="" className="h-full w-full object-cover" />
+        </button>
+        <span className="pointer-events-none absolute -left-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full bg-[#1f9d78] px-1 font-mono text-[10px] font-bold text-white">
+          {index + 1}
+        </span>
+        {busy && (
+          <span className="pointer-events-none absolute inset-0 grid place-items-center rounded-md bg-black/55 text-white">
+            <Spinner className="h-4 w-4" />
+          </span>
+        )}
+        {shot.status === "failed" && (
+          <span
+            className="pointer-events-none absolute inset-x-0 bottom-0 bg-[#b3261e] px-1 py-0.5 text-center text-[9px] font-bold text-white"
+            title={shot.note ?? "Could not be processed"}
+          >
+            RETRY
+          </span>
+        )}
+        <button
+          type="button"
+          onClick={() => removeShot(shot.id)}
+          aria-label={`Remove page ${index + 1}`}
+          className="absolute -right-1.5 -top-1.5 grid h-5 w-5 place-items-center rounded-full border border-white/30 bg-black/80 text-white hover:bg-[#b3261e]"
+        >
+          <Icon name="x" className="h-3 w-3" />
+        </button>
+      </li>
+    );
+  });
+
+  return (
+    <>
+      <div
+        className="fixed inset-0 z-[60] flex flex-col bg-[#0d1418] text-white"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Scan with the camera"
+      >
+        {/* Top bar */}
+        <div className="relative z-30 flex items-center justify-between gap-2 border-b border-white/10 px-3 py-2.5 sm:px-5">
+          <button
+            type="button"
+            onClick={closeOrFinish}
+            disabled={shots.length > 0 && busyCount > 0}
+            aria-label={shots.length === 0 ? "Close the camera" : "Finish and add the pages"}
+            className={cx(
+              BUTTON_BASE,
+              "h-10 shrink-0 border border-white/20 px-3 text-xs text-white/85 hover:bg-white/10",
+              shots.length > 0 && "border-[#1f9d78]/60 bg-[#1f9d78]/15 text-white",
+            )}
+          >
+            {shots.length === 0 ? (
+              <Icon name="x" className="h-5 w-5" />
+            ) : (
+              <>
+                <Icon name="check" className="h-4 w-4" />
+                Done ({shots.length})
+              </>
+            )}
+          </button>
+
+          <div className="flex shrink-0 gap-1.5">
+            <button
+              type="button"
+              onClick={() => setAutoRotate((current) => !current)}
+              aria-pressed={autoRotate}
+              aria-label={`Auto-rotate pages to portrait: ${autoRotate ? "on" : "off"}`}
+              title="Auto-rotate pages to portrait"
+              className={cx(
+                "grid h-10 w-10 place-items-center rounded-full border transition",
+                autoRotate
+                  ? "border-[#1f9d78] bg-[#1f9d78]/25 text-white"
+                  : "border-white/20 text-white/45 hover:bg-white/10",
+              )}
+            >
+              <Icon name="rotateRight" className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSoundOn((current) => !current)}
+              aria-pressed={soundOn}
+              aria-label={`Shutter sound: ${soundOn ? "on" : "off"}`}
+              title="Shutter sound"
+              className={cx(
+                "grid h-10 w-10 place-items-center rounded-full border transition",
+                soundOn ? "border-white/20 text-white/85 hover:bg-white/10" : "border-white/20 text-white/40 hover:bg-white/10",
+              )}
+            >
+              <Icon name={soundOn ? "volume" : "volumeOff"} className="h-4 w-4" />
+            </button>
+
+            {hasTorch && (
+              <button
+                type="button"
+                onClick={cycleTorch}
+                aria-label={`Flash: ${torchMode}. Tap to change.`}
+                title={`Flash: ${torchMode}`}
+                className={cx(
+                  "inline-flex h-10 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition",
+                  torchMode === "on"
+                    ? "border-[#f0c06a] bg-[#f0c06a]/30 text-[#f6d79a]"
+                    : torchMode === "off"
+                      ? "border-white/20 text-white/40 hover:bg-white/10"
+                      : "border-white/20 text-white/85 hover:bg-white/10",
+                )}
+              >
+                <Icon name="sparkle" className="h-4 w-4" />
+                {torchMode === "auto" ? "Auto" : torchMode === "on" ? "On" : "Off"}
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={switchCamera}
+              disabled={cameraState === "starting"}
+              aria-label={facing === "user" ? "Switch to the back camera" : "Switch to the front camera"}
+              className="grid h-10 w-10 place-items-center rounded-full border border-white/20 text-white/85 transition hover:bg-white/10 disabled:opacity-50"
+            >
+              <Icon name="swap" className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Viewfinder */}
+        <div ref={stageRef} className="relative flex-1 overflow-hidden bg-black">
+          {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
+          <video
+            ref={videoRef}
+            playsInline
+            muted
+            onLoadedMetadata={() => {
+              const video = videoRef.current;
+              if (video) setVideoSize({ width: video.videoWidth, height: video.videoHeight });
+            }}
+            className={cx(
+              "absolute inset-0 h-full w-full object-cover transition-opacity duration-300",
+              cameraState === "live" ? "opacity-100" : "opacity-0",
+            )}
+          />
+
+          {cameraState !== "live" && (
+            <div className="absolute inset-0 grid place-items-center px-6 text-center">
+              <div className="max-w-sm">
+                <span className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-white/10">
+                  <Icon name="scan" className="h-6 w-6 text-white" />
+                </span>
+                <p className="mt-3 text-sm font-semibold text-white">
+                  {cameraState === "starting" ? "Starting the camera…" : "The camera is off"}
+                </p>
+                {cameraError && (
+                  <p className="mt-1.5 text-xs leading-relaxed text-white/65">{cameraError}</p>
+                )}
+                {cameraState === "failed" && (
+                  <button
+                    type="button"
+                    onClick={() => void startCamera(facing)}
+                    className={cx(BUTTON_BASE, "mt-4 bg-[#1f9d78] px-5 py-2.5 text-sm text-white hover:bg-[#178566]")}
+                  >
+                    Try again
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {cameraState === "live" && (
+            <div className="pointer-events-none absolute inset-0" aria-hidden="true">
+              <div className="absolute inset-x-[7%] inset-y-[9%] rounded-lg border border-white/25 shadow-[0_0_0_9999px_rgba(4,8,10,0.42)]">
+                <span className="absolute -left-0.5 -top-0.5 h-9 w-9 rounded-tl-lg border-l-4 border-t-4 border-[#7ee6c6]" />
+                <span className="absolute -right-0.5 -top-0.5 h-9 w-9 rounded-tr-lg border-r-4 border-t-4 border-[#7ee6c6]" />
+                <span className="absolute -bottom-0.5 -left-0.5 h-9 w-9 rounded-bl-lg border-b-4 border-l-4 border-[#7ee6c6]" />
+                <span className="absolute -bottom-0.5 -right-0.5 h-9 w-9 rounded-br-lg border-b-4 border-r-4 border-[#7ee6c6]" />
+              </div>
+            </div>
+          )}
+
+          {/* Live outline drawn straight over the video frame */}
+          {cameraState === "live" && liveQuad && outline && overlayBox && (
+            <div
+              className="pointer-events-none absolute"
+              style={{ left: overlayBox.left, top: overlayBox.top, width: overlayBox.width, height: overlayBox.height }}
+              aria-hidden="true"
+            >
+              <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="h-full w-full">
+                <polygon
+                  points={outline}
+                  fill={settled ? "rgba(31,157,120,0.22)" : "rgba(126,230,198,0.12)"}
+                  stroke={settled ? "#3ee6b4" : "rgba(255,255,255,0.9)"}
+                  strokeWidth="2.5"
+                  strokeLinejoin="round"
+                  strokeDasharray={settled ? undefined : "7 7"}
+                  vectorEffect="non-scaling-stroke"
+                />
+                {QUAD_CORNER_KEYS.map((key) => (
+                  <circle
+                    key={key}
+                    cx={liveQuad[key].x * 100}
+                    cy={liveQuad[key].y * 100}
+                    r="1.4"
+                    fill={settled ? "#3ee6b4" : "#ffffff"}
+                    vectorEffect="non-scaling-stroke"
+                  />
+                ))}
+              </svg>
+            </div>
+          )}
+
+          {/* Status pill */}
+          {statusPill && (
+            <div className="pointer-events-none absolute inset-x-0 top-3 z-20 flex justify-center px-4">
+              <span
+                className={cx(
+                  "rounded-full px-3.5 py-1.5 text-[11px] font-semibold shadow-lift backdrop-blur-sm",
+                  statusPill.tone === "ready"
+                    ? "bg-[#1f9d78] text-white"
+                    : statusPill.tone === "found"
+                      ? "bg-black/70 text-[#7ee6c6]"
+                      : "bg-black/60 text-white/75",
+                )}
+              >
+                {statusPill.text}
+              </span>
+            </div>
+          )}
+
+          {flash && <div className="absolute inset-0 bg-white/70" />}
+
+          {notice && (
+            <div className="absolute inset-x-3 top-14 z-20 mx-auto flex max-w-md items-start gap-2 rounded-xl border border-white/15 bg-black/80 px-3.5 py-2.5 text-xs leading-relaxed text-white/90 shadow-lift sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2">
+              <span className="flex-1">{notice}</span>
+              <button
+                type="button"
+                onClick={() => setNotice(null)}
+                aria-label="Dismiss"
+                className="shrink-0 rounded p-0.5 text-white/60 hover:text-white"
+              >
+                <Icon name="x" className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Bottom controls */}
+        <div className="relative z-30 border-t border-white/10 bg-[#0d1418] px-3 pb-4 pt-3 sm:px-5">
+          {shots.length > 0 && (
+            <div className="mb-2.5 overflow-x-auto pb-1">
+              <ul className="flex min-w-min gap-2.5 pr-6">{strip}</ul>
+            </div>
+          )}
+
+          <div className="mb-2.5 flex justify-center">
+            <div
+              className="inline-flex rounded-full border border-white/20 bg-white/10 p-0.5 text-xs font-semibold"
+              role="group"
+              aria-label="Capture mode"
+            >
+              {(["single", "batch", "auto"] as CaptureMode[]).map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  aria-pressed={mode === option}
+                  onClick={() => setMode(option)}
+                  className={cx(
+                    "rounded-full px-3.5 py-1.5 transition",
+                    mode === option ? "bg-white text-[#0d1418]" : "text-white/65 hover:text-white",
+                  )}
+                >
+                  {option === "single" ? "Single" : option === "batch" ? "Batch" : "Auto"}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="mx-auto flex max-w-md items-center gap-3">
+            <div className="flex flex-1 justify-start">
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                aria-label="Add photos from your gallery"
+                className="grid h-12 w-12 place-items-center rounded-xl border border-white/20 text-white/85 transition hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3ec9a4]"
+              >
+                <Icon name="image" className="h-5 w-5" />
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept={ACCEPT}
+                multiple
+                className="sr-only"
+                tabIndex={-1}
+                aria-hidden="true"
+                onChange={(event) => {
+                  const list = event.target.files;
+                  event.target.value = "";
+                  if (list && list.length > 0) void importFiles(Array.from(list));
+                }}
+              />
+            </div>
+
+            <div className="flex flex-col items-center">
+              <button
+                type="button"
+                onClick={capture}
+                disabled={cameraState !== "live"}
+                aria-label={
+                  mode === "single"
+                    ? "Capture photo"
+                    : mode === "batch"
+                      ? "Capture photo in batch mode"
+                      : "Capture photo — Auto mode also fires on its own"
+                }
+                className="grid h-[72px] w-[72px] place-items-center rounded-full border-[3px] border-white/90 bg-white/10 transition active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#3ec9a4] disabled:opacity-45"
+              >
+                <span
+                  className={cx(
+                    "h-[56px] w-[56px] rounded-full bg-white transition",
+                    mode !== "single" && "bg-[#1f9d78]",
+                    settled && mode === "auto" && "ring-4 ring-[#3ee6b4]/60",
+                  )}
+                />
+              </button>
+              <span className="mt-1.5 text-[11px] font-medium tabular-nums text-white/60">
+                {busyCount > 0
+                  ? `Finishing ${busyCount} photo${busyCount === 1 ? "" : "s"}…`
+                  : shots.length > 0
+                    ? `${shots.length} page${shots.length === 1 ? "" : "s"} captured`
+                    : mode === "single"
+                      ? "Single mode"
+                      : mode === "batch"
+                        ? "Batch mode"
+                        : "Auto mode"}
+              </span>
+            </div>
+
+            <div className="flex flex-1 justify-end">
+              {shots.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={finish}
+                  disabled={!canFinish}
+                  className={cx(BUTTON_BASE, "h-11 bg-[#1f9d78] px-4 text-sm text-white hover:bg-[#178566]")}
+                >
+                  {busyCount > 0 && <Spinner className="h-4 w-4" />}
+                  Done ({shots.length})
+                </button>
+              ) : (
+                <span className="w-16" aria-hidden="true" />
+              )}
+            </div>
+          </div>
+
+          <p className="mt-2.5 text-center text-[11px] leading-relaxed text-white/50">
+            {mode === "single"
+              ? "Single mode — one photo at a time, adjust it before it is saved"
+              : mode === "batch"
+                ? "Batch mode — keep shooting, every photo is cropped and cleaned up"
+                : "Auto mode — hold the page steady and the shutter fires by itself"}
+          </p>
+        </div>
+      </div>
+
+      {editing && (
+        <ScanPageEditor
+          file={editing.file}
+          kind={editing.kind}
+          initial={{
+            quad: editing.quad,
+            filter: editing.filter,
+            adjust: editing.adjust,
+            detected: editing.detected,
+            note: editing.note,
+            marks: editing.marks,
+          }}
+          detectOnMount={!editing.checked}
+          pageNumber={shots.findIndex((shot) => shot.id === editing.id) + 1}
+          saving={saving}
+          sourceWidth={editing.width}
+          sourceHeight={editing.height}
+          autoRotate={autoRotate}
+          onSave={(value) => void saveEdit(editing, value)}
+          onRetake={() => {
+            removeShot(editing.id);
+            setNotice(null);
+          }}
+          onClose={() => setEditingId(null)}
+        />
+      )}
+    </>
+  );
+}

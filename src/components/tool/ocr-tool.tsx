@@ -11,16 +11,10 @@ import { useObjectUrl } from "@/lib/hooks/use-object-url";
 import { parsePageRanges } from "@/lib/pdf/pages";
 import { loadPdfJs } from "@/lib/pdf/pdfjs";
 import { releaseCanvas, renderPdfPageToCanvas } from "@/lib/pdf/render";
-
-type OcrLanguage = "eng" | "ben" | "eng+ben";
+import { createOcrWorker, type OcrLanguage, type OcrWorker } from "@/lib/ocr/tesseract";
 
 const MAX_OCR_PDF_PAGES = 25;
 const OCR_PDF_DPI = 200;
-
-interface TesseractWorkerHandle {
-  recognize: (image: HTMLCanvasElement | File | Blob) => Promise<{ data: { text: string; confidence: number } }>;
-  terminate: () => Promise<unknown>;
-}
 
 interface LoadedSource {
   file: File;
@@ -40,7 +34,7 @@ export function OcrTool() {
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
-  const workerRef = useRef<TesseractWorkerHandle | null>(null);
+  const workerRef = useRef<OcrWorker | null>(null);
   const cancelledRef = useRef(false);
   /** Bumped on every new run and on cancel, so an old run can never write state. */
   const runRef = useRef(0);
@@ -110,7 +104,7 @@ export function OcrTool() {
 
     let pdfTask: ReturnType<Awaited<ReturnType<typeof loadPdfJs>>["getDocument"]> | null = null;
     let pdfDoc: Awaited<ReturnType<Awaited<ReturnType<typeof loadPdfJs>>["getDocument"]>["promise"]> | null = null;
-    let worker: TesseractWorkerHandle | null = null;
+    let worker: OcrWorker | null = null;
 
     try {
       let targetPages: number[] = [1];
@@ -127,30 +121,21 @@ export function OcrTool() {
         targetPages = parsed.pages;
       }
 
-      const tesseract = await import("tesseract.js");
-      if (!alive()) return;
-
       const langCount = language === "eng+ben" ? 2 : 1;
       setProgress(6);
       setProgressLabel(
         langCount === 2 ? "Loading English & Bangla language models…" : "Loading language model…",
       );
 
-      worker = (await tesseract.createWorker(language, 1, {
-        workerPath: "/vendor/tesseract/worker.min.js",
-        corePath: "/vendor/tesseract/core",
-        langPath: "/vendor/tesseract/lang",
-        gzip: true,
-        workerBlobURL: false,
-        logger: (message: { status?: string; progress?: number }) => {
+      worker = await createOcrWorker({
+        language,
+        isCancelled: () => !alive(),
+        onProgress: (value) => {
           if (!alive()) return;
-          if (message.status === "recognizing text" && typeof message.progress === "number") {
-            setProgress((current) => Math.max(current, Math.min(98, Math.round(12 + message.progress! * 84))));
-          }
+          setProgress((current) => Math.max(current, Math.min(98, Math.round(12 + value * 84))));
         },
-      })) as unknown as TesseractWorkerHandle;
+      });
 
-      // The run may have been cancelled while the model was still loading.
       if (!alive()) {
         await worker.terminate();
         return;

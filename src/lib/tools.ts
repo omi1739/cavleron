@@ -190,13 +190,13 @@ const TOOL_LIST: ToolDefinition[] = [
     slug: "image-to-pdf",
     name: "Images to PDF",
     description:
-      "Combine several photos or scans into one tidy PDF with control over page size, orientation, margins and image quality.",
+      "Scan documents with your camera — one page at a time, in a batch, or hands-free with Auto capture — or combine several photos into one tidy PDF with control over page size, orientation, margins and image quality.",
     category: "pdf",
     release: 1,
     status: "available",
     icon: "imageToPdf",
     featured: true,
-    keywords: ["image to pdf", "jpg to pdf", "multiple images to pdf"],
+    keywords: ["image to pdf", "jpg to pdf", "multiple images to pdf", "scan to pdf"],
   },
   {
     slug: "image-converter",

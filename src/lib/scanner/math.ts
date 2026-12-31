@@ -141,6 +141,20 @@ export function outputSizeForQuad(corners: Point[]): QuadSize {
   return { width: Math.max(1, Math.round(width)), height: Math.max(1, Math.round(height)) };
 }
 
+/**
+ * Clockwise rotation that turns a rectified page upright, or 0 when it already
+ * is. CamScanner turns a landscape shot of a portrait page the right way up;
+ * without reading the text, the shape of the detected page is the best signal
+ * available, so only clearly landscape pages (more than 15% wider than tall)
+ * are rotated. Borderline shapes are left alone so receipts and wide tables
+ * keep their natural orientation.
+ */
+export function suggestRotation(quad: Quad, width: number, height: number): 0 | 90 {
+  if (!(width > 0) || !(height > 0)) return 0;
+  const size = outputSizeForQuad(quadToPixels(quad, width, height));
+  return size.width > size.height * 1.15 ? 90 : 0;
+}
+
 /* ───────────────────────────── Homography ───────────────────────────── */
 
 function solveLinearSystem(matrix: number[][], vector: number[]): number[] | null {

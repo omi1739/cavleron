@@ -13,6 +13,7 @@ import {
   rectToSourceHomography,
   setCorner,
   solveHomography,
+  suggestRotation,
   type Point,
   type Quad,
 } from "./math";
@@ -206,6 +207,27 @@ describe("setCorner", () => {
     const next = setCorner(insetQuad(0.1), "topLeft", { x: -2, y: 0.3 });
     expect(next.topLeft).toEqual({ x: 0, y: 0.3 });
     expect(next.topRight).toEqual({ x: 0.9, y: 0.1 });
+  });
+});
+
+describe("suggestRotation", () => {
+  it("leaves an already upright page alone", () => {
+    // Portrait photo, inset page: 800 × 1280 px.
+    expect(suggestRotation(insetQuad(0.1), 1000, 1600)).toBe(0);
+  });
+
+  it("turns a landscape shot of a portrait page upright", () => {
+    // Same page shot with the phone held sideways: 1280 × 800 px.
+    expect(suggestRotation(insetQuad(0.1), 1600, 1000)).toBe(90);
+  });
+
+  it("leaves borderline shapes alone", () => {
+    // 800 × 727 px — only 10% wider than tall, under the 15% threshold.
+    expect(suggestRotation(insetQuad(0.1), 1000, 909)).toBe(0);
+  });
+
+  it("ignores unknown source sizes", () => {
+    expect(suggestRotation(insetQuad(0.1), 0, 0)).toBe(0);
   });
 });
 

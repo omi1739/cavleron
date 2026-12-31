@@ -20,12 +20,15 @@ export function QuadEditor({
   children,
   disabled = false,
   className,
+  tone = "light",
 }: {
   quad: Quad;
   onChange: (quad: Quad) => void;
   children: ReactNode;
   disabled?: boolean;
   className?: string;
+  /** Surface the overlay sits on — "dark" for the full-screen camera editor. */
+  tone?: "light" | "dark";
 }) {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const quadRef = useRef(quad);
@@ -77,7 +80,15 @@ export function QuadEditor({
   const polygon = points.map((point) => `${(point.x * 100).toFixed(3)},${(point.y * 100).toFixed(3)}`).join(" ");
 
   return (
-    <div className={cx("flex justify-center rounded-xl border border-line bg-paper-deep/50 p-5 sm:p-6", className)}>
+    <div
+      className={cx(
+        "flex justify-center rounded-xl",
+        tone === "dark"
+          ? "border border-white/15 bg-black/25 p-2.5 sm:p-4"
+          : "border border-line bg-paper-deep/50 p-5 sm:p-6",
+        className,
+      )}
+    >
       <div ref={wrapperRef} className="relative inline-block max-w-full select-none rounded-lg bg-white">
         <div className="overflow-hidden rounded-lg">{children}</div>
 
@@ -115,7 +126,8 @@ export function QuadEditor({
               onPointerDown={(event) => beginDrag(corner, event)}
               onKeyDown={onKeyDown(corner)}
               className={cx(
-                "absolute z-10 grid h-9 w-9 -translate-x-1/2 -translate-y-1/2 touch-none place-items-center rounded-full border-2 border-white bg-brand/90 text-white shadow-[0_2px_10px_rgba(0,0,0,0.45)] transition-transform focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand sm:h-7 sm:w-7",
+                "absolute z-10 grid h-9 w-9 -translate-x-1/2 -translate-y-1/2 touch-none place-items-center rounded-full border-2 border-white shadow-[0_2px_10px_rgba(0,0,0,0.45)] transition-transform focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand sm:h-7 sm:w-7",
+                tone === "dark" ? "bg-[#1f9d78]" : "bg-brand/90",
                 disabled ? "pointer-events-none opacity-70" : "cursor-grab hover:scale-110 active:cursor-grabbing active:scale-105",
               )}
               style={{ left: `${point.x * 100}%`, top: `${point.y * 100}%` }}

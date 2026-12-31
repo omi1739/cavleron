@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "smoke": "node scripts/smoke.mjs",
+    "smoke:camera": "node scripts/camera-smoke.mjs",
     "preview": "npx serve out"
   },
   "dependencies": {

@@ -16,7 +16,7 @@ export interface CameraCaptureProps {
 
 type CameraState = "idle" | "starting" | "live";
 
-function describeCameraError(error: unknown): string {
+export function describeCameraError(error: unknown): string {
   const name = error instanceof DOMException ? error.name : "";
   if (name === "NotAllowedError" || name === "PermissionDeniedError") {
     return "Camera permission was blocked. Allow camera access in your browser's site settings and try again, or add photos from your gallery instead.";
