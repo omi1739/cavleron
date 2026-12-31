@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { cx } from "@/lib/cx";
-import type { ToolDefinition } from "@/lib/tools";
+import { categoryById, type ToolDefinition } from "@/lib/tools";
 import { Icon } from "./icons";
 
 export function ToolCard({
@@ -37,7 +37,7 @@ export function ToolCard({
         </span>
         {showCategory && (
           <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
-            {tool.category === "pdf" ? "PDF" : "Image"}
+            {categoryById(tool.category).shortName}
           </span>
         )}
       </div>

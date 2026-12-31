@@ -38,7 +38,28 @@ const PRESETS: Array<{ label: string; width: number; height: number }> = [
   { label: "Passport-style 35 × 45 mm at 300 DPI — 413 × 531 px", width: 413, height: 531 },
 ];
 
-type ResizeMode = "dimensions" | "percent";
+type ResizeMode = "dimensions" | "width" | "height" | "percent";
+type ResizeUnit = "px" | "cm" | "mm" | "in";
+
+function toPixels(value: number, unit: ResizeUnit, dpi: number): number {
+  if (unit === "px") return Math.round(value);
+  if (unit === "in") return Math.round(value * dpi);
+  if (unit === "cm") return Math.round((value / 2.54) * dpi);
+  return Math.round((value / 25.4) * dpi);
+}
+
+function fromPixels(pixels: number, unit: ResizeUnit, dpi: number): string {
+  if (unit === "px") return String(Math.round(pixels));
+  const raw =
+    unit === "in" ? pixels / dpi : unit === "cm" ? (pixels / dpi) * 2.54 : (pixels / dpi) * 25.4;
+  return String(Math.round(raw * 100) / 100);
+}
+
+function parseUnitValue(raw: string): number | null {
+  const value = Number(raw.trim());
+  if (!Number.isFinite(value) || value <= 0) return null;
+  return value;
+}
 
 interface SourceState {
   file: File;
@@ -62,6 +83,8 @@ export function PhotoResizerTool() {
   const [crop, setCrop] = useState<CropArea>(DEFAULT_CROP);
 
   const [mode, setMode] = useState<ResizeMode>("dimensions");
+  const [unit, setUnit] = useState<ResizeUnit>("px");
+  const [dpi, setDpi] = useState(300);
   const [widthInput, setWidthInput] = useState("");
   const [heightInput, setHeightInput] = useState("");
   const [percentInput, setPercentInput] = useState("100");
@@ -92,15 +115,30 @@ export function PhotoResizerTool() {
     };
   }, [oriented, cropEnabled, crop]);
 
-  const parsedWidth = parsePositiveNumber(widthInput, 12000);
-  const parsedHeight = parsePositiveNumber(heightInput, 12000);
+  const safeDpi = Number.isFinite(dpi) && dpi >= 1 ? Math.min(2400, dpi) : 300;
+  const rawWidthVal = parseUnitValue(widthInput);
+  const rawHeightVal = parseUnitValue(heightInput);
+  const parsedWidth = rawWidthVal !== null ? toPixels(rawWidthVal, unit, safeDpi) : null;
+  const parsedHeight = rawHeightVal !== null ? toPixels(rawHeightVal, unit, safeDpi) : null;
   const parsedPercent = parsePositiveNumber(percentInput, 1000);
 
   const outputDims = useMemo(() => {
     if (!croppedDims) return null;
     if (mode === "dimensions") {
       if (parsedWidth === null || parsedHeight === null) return null;
-      return { width: parsedWidth, height: parsedHeight };
+      return { width: Math.max(1, parsedWidth), height: Math.max(1, parsedHeight) };
+    }
+    if (mode === "width") {
+      if (parsedWidth === null) return null;
+      const w = Math.max(1, parsedWidth);
+      const h = Math.max(1, Math.round((w * croppedDims.height) / croppedDims.width));
+      return { width: w, height: h };
+    }
+    if (mode === "height") {
+      if (parsedHeight === null) return null;
+      const h = Math.max(1, parsedHeight);
+      const w = Math.max(1, Math.round((h * croppedDims.width) / croppedDims.height));
+      return { width: w, height: h };
     }
     if (parsedPercent === null) return null;
     return percentToSize(croppedDims.width, croppedDims.height, parsedPercent);
@@ -149,6 +187,8 @@ export function PhotoResizerTool() {
       setCropEnabled(false);
       setCrop(DEFAULT_CROP);
       setMode("dimensions");
+      setUnit("px");
+      setDpi(300);
       setWidthInput(String(info.width));
       setHeightInput(String(info.height));
       setPercentInput("100");
@@ -169,30 +209,59 @@ export function PhotoResizerTool() {
     widthValue: string,
     nextRotate = rotate,
     nextCrop: CropArea | null = cropEnabled ? crop : null,
+    nextUnit: ResizeUnit = unit,
+    nextDpi: number = safeDpi,
   ) => {
-    if (!source || !lockAspect) return;
-    const width = parsePositiveNumber(widthValue, 12000);
-    if (width === null) return;
+    if (!source || (!lockAspect && mode === "dimensions")) return;
+    const raw = parseUnitValue(widthValue);
+    if (raw === null) return;
+    const widthPx = toPixels(raw, nextUnit, nextDpi);
+    if (widthPx < 1) return;
     const bounds = rotatedBounds(source.width, source.height, nextRotate);
     const croppedWidth = nextCrop ? Math.max(1, Math.round(bounds.width * nextCrop.width)) : bounds.width;
     const croppedHeight = nextCrop ? Math.max(1, Math.round(bounds.height * nextCrop.height)) : bounds.height;
-    const height = Math.max(1, Math.min(12000, Math.round((width * croppedHeight) / croppedWidth)));
-    setHeightInput(String(height));
+    const heightPx = Math.max(1, Math.min(12000, Math.round((widthPx * croppedHeight) / croppedWidth)));
+    setHeightInput(fromPixels(heightPx, nextUnit, nextDpi));
   };
 
   const onWidthChange = (value: string) => {
     setWidthInput(value);
-    syncHeightToWidth(value);
+    if (lockAspect || mode === "width") syncHeightToWidth(value);
     resetResult();
   };
 
   const onHeightChange = (value: string) => {
     setHeightInput(value);
-    if (lockAspect && croppedDims) {
-      const height = parsePositiveNumber(value, 12000);
-      if (height !== null) {
-        setWidthInput(String(Math.max(1, Math.min(12000, Math.round((height * croppedDims.width) / croppedDims.height)))));
+    if ((lockAspect || mode === "height") && croppedDims) {
+      const raw = parseUnitValue(value);
+      if (raw !== null) {
+        const heightPx = toPixels(raw, unit, safeDpi);
+        const widthPx = Math.max(1, Math.min(12000, Math.round((heightPx * croppedDims.width) / croppedDims.height)));
+        setWidthInput(fromPixels(widthPx, unit, safeDpi));
       }
+    }
+    resetResult();
+  };
+
+  const onUnitChange = (nextUnit: ResizeUnit) => {
+    if (nextUnit === unit) return;
+    const wPx = parsedWidth ?? croppedDims?.width ?? null;
+    const hPx = parsedHeight ?? croppedDims?.height ?? null;
+    setUnit(nextUnit);
+    if (wPx !== null) setWidthInput(fromPixels(wPx, nextUnit, safeDpi));
+    if (hPx !== null) setHeightInput(fromPixels(hPx, nextUnit, safeDpi));
+    resetResult();
+  };
+
+  const onDpiChange = (nextDpiRaw: string) => {
+    const parsed = Number(nextDpiRaw);
+    const nextDpi = Number.isFinite(parsed) && parsed >= 1 ? Math.min(2400, Math.round(parsed)) : 300;
+    const wPx = parsedWidth ?? croppedDims?.width ?? null;
+    const hPx = parsedHeight ?? croppedDims?.height ?? null;
+    setDpi(nextDpi);
+    if (unit !== "px") {
+      if (wPx !== null) setWidthInput(fromPixels(wPx, unit, nextDpi));
+      if (hPx !== null) setHeightInput(fromPixels(hPx, unit, nextDpi));
     }
     resetResult();
   };
@@ -239,6 +308,7 @@ export function PhotoResizerTool() {
     const preset = PRESETS.find((item) => item.label === label);
     if (!preset) return;
     setMode("dimensions");
+    setUnit("px");
     setLockAspect(false);
     setWidthInput(String(preset.width));
     setHeightInput(String(preset.height));
@@ -380,7 +450,10 @@ export function PhotoResizerTool() {
       {source && (
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.02fr)] lg:items-start">
           {/* ── Controls ─────────────────────────────────────────────── */}
-          <section aria-label="Resize settings" className="rounded-3xl border border-line bg-card p-4 shadow-card sm:p-6">
+          <section
+            aria-label="Resize settings"
+            className="order-2 rounded-3xl border border-line bg-card p-4 shadow-card sm:p-6 lg:order-1"
+          >
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
               <div className="min-w-0">
                 <p className="truncate text-sm font-bold text-ink" title={source.name}>
@@ -399,35 +472,74 @@ export function PhotoResizerTool() {
             <div className="mt-5 space-y-6">
               {/* Resize mode */}
               <div>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-[13px] font-semibold text-ink">Resize by</h2>
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-[13px] font-semibold text-ink">Resize by</h2>
+                    {mode !== "percent" && (
+                      <div className="flex items-center gap-1.5">
+                        <label htmlFor="pr-unit" className="text-[11px] font-semibold uppercase tracking-wide text-ink-faint">
+                          Unit
+                        </label>
+                        <select
+                          id="pr-unit"
+                          value={unit}
+                          onChange={(event) => onUnitChange(event.target.value as ResizeUnit)}
+                          className="h-8 rounded-lg border border-line-strong bg-paper px-2 text-xs font-semibold text-ink outline-none focus:border-brand"
+                        >
+                          <option value="px">px</option>
+                          <option value="mm">mm</option>
+                          <option value="cm">cm</option>
+                          <option value="in">in</option>
+                        </select>
+                        {unit !== "px" && (
+                          <>
+                            <label htmlFor="pr-dpi" className="ml-1 text-[11px] font-semibold uppercase tracking-wide text-ink-faint">
+                              DPI
+                            </label>
+                            <input
+                              id="pr-dpi"
+                              type="number"
+                              inputMode="numeric"
+                              min={1}
+                              max={2400}
+                              value={dpi}
+                              onChange={(event) => onDpiChange(event.target.value)}
+                              className="h-8 w-16 rounded-lg border border-line-strong bg-paper px-2 text-xs font-semibold tabular-nums text-ink outline-none focus:border-brand"
+                            />
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
                   <Segmented
                     ariaLabel="Resize method"
                     size="sm"
                     value={mode}
                     onChange={(value) => {
                       setMode(value);
-                      if (value === "dimensions" && lockAspect) syncHeightToWidth(widthInput);
+                      if ((value === "dimensions" && lockAspect) || value === "width") syncHeightToWidth(widthInput);
                       resetResult();
                     }}
                     options={[
-                      { value: "dimensions", label: "Width × Height" },
-                      { value: "percent", label: "Percentage" },
+                      { value: "dimensions", label: "W × H" },
+                      { value: "width", label: "Width only" },
+                      { value: "height", label: "Height only" },
+                      { value: "percent", label: "Percent" },
                     ]}
                   />
                 </div>
 
-                {mode === "dimensions" ? (
+                {mode === "dimensions" && (
                   <>
                     <div className="mt-3 grid grid-cols-[1fr_auto_1fr] items-end gap-2">
-                      <Field label="Width (px)" htmlFor="pr-width">
+                      <Field label={`Width (${unit})`} htmlFor="pr-width">
                         <input
                           id="pr-width"
                           className="input-base tabular-nums"
                           type="number"
-                          inputMode="numeric"
-                          min={1}
-                          max={12000}
+                          inputMode="decimal"
+                          step={unit === "px" ? 1 : "any"}
+                          min={0.01}
                           value={widthInput}
                           onChange={(event) => onWidthChange(event.target.value)}
                         />
@@ -435,14 +547,14 @@ export function PhotoResizerTool() {
                       <span className="pb-2.5 text-ink-faint" aria-hidden="true">
                         ×
                       </span>
-                      <Field label="Height (px)" htmlFor="pr-height">
+                      <Field label={`Height (${unit})`} htmlFor="pr-height">
                         <input
                           id="pr-height"
                           className="input-base tabular-nums"
                           type="number"
-                          inputMode="numeric"
-                          min={1}
-                          max={12000}
+                          inputMode="decimal"
+                          step={unit === "px" ? 1 : "any"}
+                          min={0.01}
                           value={heightInput}
                           onChange={(event) => onHeightChange(event.target.value)}
                         />
@@ -465,12 +577,92 @@ export function PhotoResizerTool() {
                       </select>
                     </div>
                     <p className="mt-2 text-xs leading-relaxed text-ink-faint">
-                      Presets are generic size helpers, not official requirements — always verify photo rules with
-                      the authority you are applying to.
+                      Tip: pick <strong>Width only</strong> or <strong>Height only</strong> above to resize by one side
+                      automatically. Presets are generic size helpers, not official requirements.
                     </p>
                   </>
-                ) : (
-                  <div className="mt-3">
+                )}
+
+                {mode === "width" && (
+                  <div className="mt-3 space-y-2.5">
+                    <Field
+                      label={`Target width (${unit})`}
+                      htmlFor="pr-width-only"
+                      hint={
+                        outputDims
+                          ? `Height adjusts automatically to ${unit === "px" ? `${outputDims.height} px` : `${fromPixels(outputDims.height, unit, safeDpi)} ${unit} (${outputDims.height} px)`} to prevent distortion.`
+                          : "Enter a width to calculate the height automatically."
+                      }
+                    >
+                      <input
+                        id="pr-width-only"
+                        className="input-base max-w-[220px] tabular-nums"
+                        type="number"
+                        inputMode="decimal"
+                        step={unit === "px" ? 1 : "any"}
+                        min={0.01}
+                        value={widthInput}
+                        onChange={(event) => onWidthChange(event.target.value)}
+                      />
+                    </Field>
+                    {unit === "px" && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {[300, 600, 800, 1080, 1280, 1920].map((val) => (
+                          <button
+                            key={val}
+                            type="button"
+                            onClick={() => onWidthChange(String(val))}
+                            className="rounded-md border border-line bg-paper px-2.5 py-1 text-[11px] font-semibold tabular-nums text-ink-soft hover:border-brand/40 hover:text-brand"
+                          >
+                            {val} px
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {mode === "height" && (
+                  <div className="mt-3 space-y-2.5">
+                    <Field
+                      label={`Target height (${unit})`}
+                      htmlFor="pr-height-only"
+                      hint={
+                        outputDims
+                          ? `Width adjusts automatically to ${unit === "px" ? `${outputDims.width} px` : `${fromPixels(outputDims.width, unit, safeDpi)} ${unit} (${outputDims.width} px)`} to prevent distortion.`
+                          : "Enter a height to calculate the width automatically."
+                      }
+                    >
+                      <input
+                        id="pr-height-only"
+                        className="input-base max-w-[220px] tabular-nums"
+                        type="number"
+                        inputMode="decimal"
+                        step={unit === "px" ? 1 : "any"}
+                        min={0.01}
+                        value={heightInput}
+                        onChange={(event) => onHeightChange(event.target.value)}
+                      />
+                    </Field>
+                    {unit === "px" && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {[300, 500, 600, 720, 1080, 1920].map((val) => (
+                          <button
+                            key={val}
+                            type="button"
+                            onClick={() => onHeightChange(String(val))}
+                            className="rounded-md border border-line bg-paper px-2.5 py-1 text-[11px] font-semibold tabular-nums text-ink-soft hover:border-brand/40 hover:text-brand"
+                          >
+                            {val} px
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {mode === "percent" && (
+                  <div className="mt-3 space-y-2.5">
                     <Field
                       label="Scale"
                       htmlFor="pr-percent"
@@ -497,21 +689,38 @@ export function PhotoResizerTool() {
                         </div>
                       }
                     >
-                      <div className="relative max-w-[180px]">
+                      <div className="flex items-center gap-3">
                         <input
-                          id="pr-percent"
-                          className="input-base pr-8 tabular-nums"
-                          type="number"
-                          inputMode="numeric"
-                          min={1}
-                          max={1000}
-                          value={percentInput}
+                          type="range"
+                          min={5}
+                          max={200}
+                          step={5}
+                          aria-label="Scale percentage slider"
+                          value={Math.min(200, Math.max(5, parsedPercent ?? 100))}
                           onChange={(event) => {
                             setPercentInput(event.target.value);
                             resetResult();
                           }}
+                          className="range flex-1"
                         />
-                        <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-ink-faint">%</span>
+                        <div className="relative w-24 shrink-0">
+                          <input
+                            id="pr-percent"
+                            className="input-base pr-7 tabular-nums"
+                            type="number"
+                            inputMode="numeric"
+                            min={1}
+                            max={1000}
+                            value={percentInput}
+                            onChange={(event) => {
+                              setPercentInput(event.target.value);
+                              resetResult();
+                            }}
+                          />
+                          <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-sm text-ink-faint">
+                            %
+                          </span>
+                        </div>
                       </div>
                     </Field>
                   </div>
@@ -681,7 +890,7 @@ export function PhotoResizerTool() {
           </section>
 
           {/* ── Preview & result ─────────────────────────────────────── */}
-          <div className="space-y-4">
+          <div className="order-1 space-y-4 lg:order-2">
             <section aria-label="Preview" className="rounded-3xl border border-line bg-card p-4 shadow-card sm:p-6">
               <div className="mb-3 flex items-center justify-between gap-2">
                 <h2 className="text-[13px] font-semibold text-ink">Live preview</h2>

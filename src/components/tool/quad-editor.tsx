@@ -77,9 +77,9 @@ export function QuadEditor({
   const polygon = points.map((point) => `${(point.x * 100).toFixed(3)},${(point.y * 100).toFixed(3)}`).join(" ");
 
   return (
-    <div className={cx("flex justify-center rounded-xl border border-line bg-paper-deep/50 p-3", className)}>
-      <div ref={wrapperRef} className="relative inline-block max-w-full select-none overflow-hidden rounded-lg bg-white">
-        {children}
+    <div className={cx("flex justify-center rounded-xl border border-line bg-paper-deep/50 p-5 sm:p-6", className)}>
+      <div ref={wrapperRef} className="relative inline-block max-w-full select-none rounded-lg bg-white">
+        <div className="overflow-hidden rounded-lg">{children}</div>
 
         <svg
           className="pointer-events-none absolute inset-0 h-full w-full"
@@ -115,8 +115,8 @@ export function QuadEditor({
               onPointerDown={(event) => beginDrag(corner, event)}
               onKeyDown={onKeyDown(corner)}
               className={cx(
-                "absolute z-10 grid h-7 w-7 -translate-x-1/2 -translate-y-1/2 touch-none place-items-center rounded-full border-2 border-white bg-brand text-white shadow-[0_2px_8px_rgba(0,0,0,0.4)] transition-transform focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand",
-                disabled ? "pointer-events-none opacity-70" : "cursor-grab hover:scale-110 active:cursor-grabbing",
+                "absolute z-10 grid h-9 w-9 -translate-x-1/2 -translate-y-1/2 touch-none place-items-center rounded-full border-2 border-white bg-brand/90 text-white shadow-[0_2px_10px_rgba(0,0,0,0.45)] transition-transform focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand sm:h-7 sm:w-7",
+                disabled ? "pointer-events-none opacity-70" : "cursor-grab hover:scale-110 active:cursor-grabbing active:scale-105",
               )}
               style={{ left: `${point.x * 100}%`, top: `${point.y * 100}%` }}
             >

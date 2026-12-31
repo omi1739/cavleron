@@ -254,7 +254,10 @@ export function CropRotateTool() {
       {source && oriented && cropPixels && (
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.02fr)] lg:items-start">
           {/* Controls */}
-          <section aria-label="Crop and rotate settings" className="rounded-3xl border border-line bg-card p-4 shadow-card sm:p-6">
+          <section
+            aria-label="Crop and rotate settings"
+            className="order-2 rounded-3xl border border-line bg-card p-4 shadow-card sm:p-6 lg:order-1"
+          >
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
               <div className="min-w-0">
                 <p className="truncate text-sm font-bold text-ink" title={source.name}>
@@ -374,6 +377,37 @@ export function CropRotateTool() {
                       Keep whole image
                     </Button>
                   </div>
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                  <span className="mr-1 text-[11px] font-semibold uppercase tracking-wide text-ink-faint">Ratio:</span>
+                  {[
+                    { label: "1:1", ratio: 1 },
+                    { label: "4:3", ratio: 4 / 3 },
+                    { label: "3:4", ratio: 3 / 4 },
+                    { label: "3:2", ratio: 3 / 2 },
+                    { label: "16:9", ratio: 16 / 9 },
+                  ].map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => {
+                        if (!oriented) return;
+                        const canvasRatio = oriented.width / oriented.height;
+                        let w = 0.92;
+                        let h = (w * canvasRatio) / preset.ratio;
+                        if (h > 0.92) {
+                          h = 0.92;
+                          w = (h * preset.ratio) / canvasRatio;
+                        }
+                        setCrop({ x: (1 - w) / 2, y: (1 - h) / 2, width: w, height: h });
+                        setWholeImage(false);
+                        resetResult();
+                      }}
+                      className="rounded-md border border-line-strong bg-paper px-2.5 py-1 text-xs font-semibold tabular-nums text-ink-soft transition-colors hover:border-brand hover:text-brand"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
                 </div>
                 <dl className="mt-3 grid grid-cols-2 gap-2 text-sm">
                   <div className="rounded-lg bg-paper px-3 py-2">
@@ -497,7 +531,7 @@ export function CropRotateTool() {
           </section>
 
           {/* Preview + result */}
-          <div className="space-y-4">
+          <div className="order-1 space-y-4 lg:order-2">
             <section aria-label="Interactive preview" className="rounded-3xl border border-line bg-card p-4 shadow-card sm:p-6">
               <div className="mb-3 flex items-center justify-between gap-2">
                 <h2 className="text-[13px] font-semibold text-ink">Interactive preview</h2>

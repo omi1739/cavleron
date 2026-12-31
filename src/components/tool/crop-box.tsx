@@ -4,8 +4,8 @@ import { useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNod
 import { cx } from "@/lib/cx";
 import type { CropArea } from "@/lib/image/types";
 
-type Corner = "nw" | "ne" | "sw" | "se";
-type DragMode = "move" | Corner | "new";
+type Handle = "nw" | "ne" | "sw" | "se" | "n" | "s" | "w" | "e";
+type DragMode = "move" | Handle | "new";
 
 interface DragState {
   mode: DragMode;
@@ -23,17 +23,23 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-const HANDLES: Array<{ corner: Corner; className: string }> = [
-  { corner: "nw", className: "left-0 top-0 cursor-nwse-resize" },
-  { corner: "ne", className: "right-0 top-0 cursor-nesw-resize" },
-  { corner: "sw", className: "bottom-0 left-0 cursor-nesw-resize" },
-  { corner: "se", className: "bottom-0 right-0 cursor-nwse-resize" },
+const CORNER_HANDLES: Array<{ handle: Handle; className: string }> = [
+  { handle: "nw", className: "left-0 top-0 -translate-x-1/2 -translate-y-1/2 cursor-nwse-resize" },
+  { handle: "ne", className: "right-0 top-0 translate-x-1/2 -translate-y-1/2 cursor-nesw-resize" },
+  { handle: "sw", className: "bottom-0 left-0 -translate-x-1/2 translate-y-1/2 cursor-nesw-resize" },
+  { handle: "se", className: "bottom-0 right-0 translate-x-1/2 translate-y-1/2 cursor-nwse-resize" },
+];
+
+const EDGE_HANDLES: Array<{ handle: Handle; className: string }> = [
+  { handle: "n", className: "left-1/2 top-0 -translate-x-1/2 -translate-y-1/2 h-2.5 w-8 sm:h-2 sm:w-7 cursor-ns-resize" },
+  { handle: "s", className: "left-1/2 bottom-0 -translate-x-1/2 translate-y-1/2 h-2.5 w-8 sm:h-2 sm:w-7 cursor-ns-resize" },
+  { handle: "w", className: "left-0 top-1/2 -translate-x-1/2 -translate-y-1/2 h-8 w-2.5 sm:h-7 sm:w-2 cursor-ew-resize" },
+  { handle: "e", className: "right-0 top-1/2 translate-x-1/2 -translate-y-1/2 h-8 w-2.5 sm:h-7 sm:w-2 cursor-ew-resize" },
 ];
 
 /**
- * Interactive crop overlay. `children` should be an element that defines the
- * image box (an <img> or preview <canvas>); the overlay matches its exact size.
- * Rect coordinates are normalised (0–1) so they map cleanly to full resolution.
+ * Interactive crop overlay with 4 corner handles + 4 edge midpoint handles.
+ * Supports optional locked aspect ratio (pixel width / height ratio).
  */
 export function CropBox({
   rect,
@@ -134,13 +140,13 @@ export function CropBox({
   };
 
   return (
-    <div className={cx("flex justify-center rounded-xl border border-line bg-paper-deep/50 p-3", className)}>
-      <div ref={wrapperRef} className="relative inline-block max-w-full select-none overflow-hidden rounded-lg bg-white">
-        {children}
+    <div className={cx("flex justify-center rounded-xl border border-line bg-paper-deep/50 p-4 sm:p-5", className)}>
+      <div ref={wrapperRef} className="relative inline-block max-w-full select-none rounded-lg bg-white">
+        <div className="overflow-hidden rounded-lg">{children}</div>
 
         <div
           className={cx(
-            "absolute inset-0 touch-none",
+            "absolute inset-0 overflow-hidden rounded-lg touch-none",
             disabled ? "cursor-default" : dragging ? "cursor-grabbing" : "cursor-crosshair",
           )}
           onPointerDown={(event) => {
@@ -154,7 +160,7 @@ export function CropBox({
               top: `${rect.y * 100}%`,
               width: `${rect.width * 100}%`,
               height: `${rect.height * 100}%`,
-              boxShadow: "0 0 0 9999px rgba(22, 36, 45, 0.58)",
+              boxShadow: "0 0 0 9999px rgba(22, 36, 45, 0.56)",
             }}
             onPointerDown={(event) => beginDrag("move", event)}
           >
@@ -165,21 +171,44 @@ export function CropBox({
               <span className="absolute left-0 top-1/3 h-px w-full bg-white/45" />
               <span className="absolute left-0 top-2/3 h-px w-full bg-white/45" />
             </div>
+          </div>
+        </div>
 
-            {HANDLES.map((handle) => (
+        {/* Handles rendered outside the overflow-hidden layer so edges/corners never clip */}
+        {!disabled && (
+          <div
+            className="pointer-events-none absolute"
+            style={{
+              left: `${rect.x * 100}%`,
+              top: `${rect.y * 100}%`,
+              width: `${rect.width * 100}%`,
+              height: `${rect.height * 100}%`,
+            }}
+          >
+            {CORNER_HANDLES.map((item) => (
               <span
-                key={handle.corner}
+                key={item.handle}
                 aria-hidden="true"
-                onPointerDown={(event) => beginDrag(handle.corner, event)}
+                onPointerDown={(event) => beginDrag(item.handle, event)}
                 className={cx(
-                  "absolute h-4 w-4 touch-none rounded-[3px] border-2 border-brand bg-white shadow-[0_1px_4px_rgba(0,0,0,0.35)]",
-                  handle.className,
-                  disabled && "hidden",
+                  "pointer-events-auto absolute h-6 w-6 touch-none rounded-full border-2 border-brand bg-white shadow-[0_2px_6px_rgba(0,0,0,0.35)] sm:h-4 sm:w-4 sm:rounded-[4px]",
+                  item.className,
+                )}
+              />
+            ))}
+            {EDGE_HANDLES.map((item) => (
+              <span
+                key={item.handle}
+                aria-hidden="true"
+                onPointerDown={(event) => beginDrag(item.handle, event)}
+                className={cx(
+                  "pointer-events-auto absolute touch-none rounded-full border border-brand bg-white shadow-[0_1px_4px_rgba(0,0,0,0.35)]",
+                  item.className,
                 )}
               />
             ))}
           </div>
-        </div>
+        )}
       </div>
     </div>
   );

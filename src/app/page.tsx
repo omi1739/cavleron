@@ -2,11 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Icon, type IconName } from "@/components/icons";
 import { JsonLd } from "@/components/json-ld";
-import { ToolCard } from "@/components/tool-card";
-import { Badge } from "@/components/ui";
+import { ToolDirectory } from "@/components/tool-directory";
 import { faqSchema } from "@/lib/seo";
 import { siteConfig } from "@/lib/site";
-import { AVAILABLE_TOOLS, categoryById, categoriesWithAvailableTools, isReleaseLive, RELEASES } from "@/lib/tools";
+import { AVAILABLE_TOOLS } from "@/lib/tools";
 
 export const metadata: Metadata = {
   title: {
@@ -97,12 +96,6 @@ const HOW_STEPS = [
 ];
 
 export default function HomePage() {
-  const groups = categoriesWithAvailableTools();
-  const shipped = RELEASES.filter((release) => isReleaseLive(release.number));
-  const latestRelease = shipped[shipped.length - 1];
-  const extraSlots = (3 - (AVAILABLE_TOOLS.length % 3)) % 3;
-  const extraCards = Math.max(extraSlots, 1);
-
   return (
     <>
       <JsonLd
@@ -126,13 +119,13 @@ export default function HomePage() {
           className="paper-grid pointer-events-none absolute inset-0 opacity-80 [mask-image:linear-gradient(to_bottom,black,transparent_92%)]"
           aria-hidden="true"
         />
-        <div className="relative mx-auto grid w-full max-w-6xl items-center gap-12 px-5 pb-16 pt-12 sm:px-8 sm:pb-20 sm:pt-16 lg:grid-cols-[1.06fr_0.94fr] lg:gap-8">
+        <div className="relative mx-auto grid w-full max-w-6xl items-center gap-12 px-5 pb-12 pt-10 sm:px-8 sm:pb-20 sm:pt-16 lg:grid-cols-[1.06fr_0.94fr] lg:gap-8">
           <div>
             <p className="inline-flex items-center gap-2 rounded-full border border-brand/20 bg-brand-soft/80 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-brand-deep">
               <span className="h-1.5 w-6 rounded-full bg-accent" aria-hidden="true" />
               Free tools for students
             </p>
-            <h1 className="mt-5 font-display text-[2.65rem] font-medium leading-[1.03] tracking-[-0.025em] text-ink sm:text-[3.6rem]">
+            <h1 className="mt-5 font-display text-[2.45rem] font-medium leading-[1.04] tracking-[-0.025em] text-ink sm:text-[3.6rem]">
               The classwork toolkit that lives{" "}
               <span className="relative inline-block italic text-brand">
                 in your browser.
@@ -142,11 +135,17 @@ export default function HomePage() {
                   className="absolute -bottom-1.5 left-0 h-2.5 w-full text-accent"
                   aria-hidden="true"
                 >
-                  <path d="M3 7c36-5 76-6 110-3 32 3 68 2 104-2" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+                  <path
+                    d="M3 7c36-5 76-6 110-3 32 3 68 2 104-2"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="3"
+                    strokeLinecap="round"
+                  />
                 </svg>
               </span>
             </h1>
-            <p className="mt-6 max-w-xl text-base leading-relaxed text-ink-soft sm:text-lg">
+            <p className="mt-5 max-w-xl text-base leading-relaxed text-ink-soft sm:text-lg">
               Resize an admission photo, clean a signature, compress an image under 100 KB, merge PDFs or scan a
               document — free, private and built to feel great on your phone.
             </p>
@@ -156,7 +155,7 @@ export default function HomePage() {
                 href="#tools"
                 className="inline-flex h-12 items-center gap-2 rounded-lg bg-brand px-5 text-[0.95rem] font-semibold text-white shadow-[0_1px_0_rgba(0,0,0,0.14)] transition-colors hover:bg-brand-deep"
               >
-                Browse all tools
+                Browse tools
                 <Icon name="arrowRight" className="h-4 w-4" />
               </Link>
               <Link
@@ -168,7 +167,7 @@ export default function HomePage() {
               </Link>
             </div>
 
-            <ul className="mt-8 flex flex-wrap gap-x-5 gap-y-2.5 text-sm text-ink-soft">
+            <ul className="mt-7 flex flex-wrap gap-x-5 gap-y-2.5 text-sm text-ink-soft">
               {["No account needed", "No watermarks", "No uploads to us"].map((item) => (
                 <li key={item} className="inline-flex items-center gap-2">
                   <span className="grid h-5 w-5 place-items-center rounded-full bg-brand-soft text-brand">
@@ -180,8 +179,8 @@ export default function HomePage() {
             </ul>
           </div>
 
-          {/* Hero collage — purely decorative, built from real tool concepts */}
-          <div className="relative mx-auto h-[420px] w-full max-w-[470px] sm:h-[460px]" aria-hidden="true">
+          {/* Hero collage — original tactile paper collage (shown from sm up so phones reach tools fast) */}
+          <div className="relative mx-auto hidden h-[440px] w-full max-w-[470px] sm:block sm:h-[460px]" aria-hidden="true">
             <div className="paper-dots absolute inset-4 rounded-[2.6rem] border border-line bg-paper-deep/50 sm:inset-6" />
 
             {/* Main "recent exports" panel */}
@@ -263,60 +262,23 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* ── Tools grid ───────────────────────────────────────────────────── */}
+      {/* ── Tools directory ──────────────────────────────────────────────── */}
       <section id="tools" className="scroll-mt-20">
-        <div className="mx-auto w-full max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
+        <div className="mx-auto w-full max-w-6xl px-5 py-14 sm:px-8 sm:py-20">
           <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
             <div className="max-w-2xl">
-              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-brand">
-                {latestRelease ? `Release ${latestRelease.number} · ${latestRelease.title}` : "Free tools"}
-              </p>
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-brand">Free tools</p>
               <h2 className="mt-2 font-display text-4xl font-medium tracking-[-0.02em] text-ink sm:text-[2.6rem] sm:leading-[1.1]">
                 {AVAILABLE_TOOLS.length} tools, ready right now.
               </h2>
             </div>
             <p className="max-w-sm text-sm leading-relaxed text-ink-soft">
-              Each tool does one job properly and runs entirely on your device. More tools arrive one release at a
-              time — see the roadmap below.
+              Start with the common tools below, filter by category, or search for what you need.
             </p>
           </div>
 
-          <div className="mt-10 space-y-12">
-            {groups.map(({ category, tools }) => (
-              <div key={category.id}>
-                <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between">
-                  <h3 className="font-display text-2xl font-semibold tracking-[-0.01em] text-ink">{category.name}</h3>
-                  <p className="text-sm text-ink-faint">{category.tagline}</p>
-                </div>
-                <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                  {tools.map((tool) => (
-                    <ToolCard key={tool.slug} tool={tool} showCategory={category.id === "pdf" ? false : true} />
-                  ))}
-                  {category.id === "pdf" &&
-                    Array.from({ length: groups[0].tools.length - tools.length }).map((_, index) => (
-                      <Link
-                        key={`filler-${index}`}
-                        href="#roadmap"
-                        className="group flex h-full min-h-[220px] flex-col items-start justify-between rounded-2xl border border-dashed border-line-strong bg-paper-deep/30 p-5 transition-colors hover:border-brand/40 hover:bg-brand-soft/30"
-                      >
-                        <div>
-                          <span className="grid h-11 w-11 place-items-center rounded-xl border border-dashed border-line-strong bg-paper text-ink-faint transition-colors group-hover:border-brand/40 group-hover:text-brand">
-                            <Icon name="plus" className="h-5 w-5" />
-                          </span>
-                          <h3 className="mt-4 font-display text-xl font-semibold text-ink-soft">More tools on the way</h3>
-                          <p className="mt-2 text-sm leading-relaxed text-ink-faint">
-                            PDF splitting, compression, page management and more are planned for Release 5.
-                          </p>
-                        </div>
-                        <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand">
-                          See the roadmap
-                          <Icon name="arrowRight" className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
-                        </span>
-                      </Link>
-                    ))}
-                </div>
-              </div>
-            ))}
+          <div className="mt-8">
+            <ToolDirectory />
           </div>
         </div>
       </section>
@@ -381,68 +343,8 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* ── Roadmap ──────────────────────────────────────────────────────── */}
-      <section id="roadmap" className="scroll-mt-20">
-        <div className="mx-auto w-full max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
-          <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-            <div className="max-w-2xl">
-              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-brand">Roadmap</p>
-              <h2 className="mt-2 font-display text-4xl font-medium tracking-[-0.02em] text-ink sm:text-[2.5rem] sm:leading-[1.1]">
-                Built one solid release at a time.
-              </h2>
-            </div>
-            <p className="max-w-sm text-sm leading-relaxed text-ink-soft">
-              Every release is tested on real phones before work starts on the next. Here is what is planned after the
-              core tools.
-            </p>
-          </div>
-
-          <div className="mt-10 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {RELEASES.map((release) => {
-              const live = isReleaseLive(release.number);
-              return (
-                <article
-                  key={release.number}
-                  className={
-                    live
-                      ? "flex flex-col rounded-2xl border border-brand/30 bg-brand-soft/45 p-6"
-                      : "flex flex-col rounded-2xl border border-line bg-card p-6 shadow-card"
-                  }
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-xs font-semibold uppercase tracking-[0.16em] text-ink-faint">
-                      Release {release.number}
-                    </span>
-                    <Badge tone={live ? "ok" : "neutral"}>{live ? "Available now" : "Planned"}</Badge>
-                  </div>
-                  <h3 className="mt-3 font-display text-[26px] font-semibold leading-tight tracking-[-0.01em] text-ink">
-                    {release.title}
-                  </h3>
-                  <p className="mt-2 text-sm leading-relaxed text-ink-soft">{release.summary}</p>
-                  <ul className="mt-4 space-y-2">
-                    {release.highlights.map((highlight) => (
-                      <li key={highlight} className="flex gap-2 text-[13px] leading-relaxed text-ink-soft">
-                        <span
-                          className={`mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full ${live ? "bg-brand" : "bg-accent"}`}
-                          aria-hidden="true"
-                        />
-                        {highlight}
-                      </li>
-                    ))}
-                  </ul>
-                </article>
-              );
-            })}
-          </div>
-          <p className="mt-6 text-xs leading-relaxed text-ink-faint">
-            Roadmap items describe planned work and may change as testing reveals better ways to build them. Nothing
-            in the roadmap is a paid tier — every planned tool will also be free.
-          </p>
-        </div>
-      </section>
-
       {/* ── FAQ ──────────────────────────────────────────────────────────── */}
-      <section id="faq" className="scroll-mt-20 border-t border-line bg-card/60">
+      <section id="faq" className="scroll-mt-20">
         <div className="mx-auto grid w-full max-w-6xl gap-10 px-5 py-16 sm:px-8 sm:py-20 lg:grid-cols-[0.8fr_1.2fr]">
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-brand">Common questions</p>
@@ -450,15 +352,25 @@ export default function HomePage() {
               Good to know before you start.
             </h2>
             <p className="mt-3 max-w-sm text-sm leading-relaxed text-ink-soft">
-              Still curious? Read more <Link href="/about/" className="font-semibold text-brand underline decoration-brand/30 underline-offset-4 hover:text-brand-deep">about the project</Link> or get in touch.
+              Still curious? Read more{" "}
+              <Link
+                href="/about/"
+                className="font-semibold text-brand underline decoration-brand/30 underline-offset-4 hover:text-brand-deep"
+              >
+                about the project
+              </Link>{" "}
+              or get in touch.
             </p>
           </div>
-          <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-paper">
+          <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-card">
             {HOME_FAQS.map((faq) => (
               <details key={faq.question} className="group px-5 py-4 sm:px-6">
                 <summary className="flex list-none items-center justify-between gap-4 rounded text-[15px] font-bold text-ink">
                   {faq.question}
-                  <Icon name="chevronDown" className="h-4 w-4 shrink-0 text-ink-faint transition-transform group-open:rotate-180" />
+                  <Icon
+                    name="chevronDown"
+                    className="h-4 w-4 shrink-0 text-ink-faint transition-transform group-open:rotate-180"
+                  />
                 </summary>
                 <p className="mt-3 text-sm leading-relaxed text-ink-soft">{faq.answer}</p>
               </details>
