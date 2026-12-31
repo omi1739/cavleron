@@ -28,9 +28,7 @@ export default function PrivacyPage() {
       <h2>1. Who we are</h2>
       <p>
         Student Toolkit (&ldquo;we&rdquo;, &ldquo;us&rdquo;, &ldquo;our&rdquo;) is a free, browser-based collection of
-        document, PDF and study tools available at <strong>{siteConfig.url.replace(/^https?:\/\//, "")}</strong>. For
-        privacy questions, contact us at{" "}
-        <a href={`mailto:${siteConfig.contactEmail}`}>{siteConfig.contactEmail}</a>.
+        document, PDF and study tools.
       </p>
 
       <h2>2. Your files are processed on your device</h2>
@@ -108,9 +106,7 @@ export default function PrivacyPage() {
       <h2>8. Your rights and choices</h2>
       <p>
         Because we do not hold an account for you or store your documents, there is usually no personal data for us to
-        export or delete. If you contact us by email, we will use your message only to respond and will delete it when it
-        is no longer needed. You may ask us about any personal data we hold by contacting{" "}
-        <a href={`mailto:${siteConfig.contactEmail}`}>{siteConfig.contactEmail}</a>.
+        export or delete.
       </p>
 
       <h2>9. Changes to this policy</h2>
@@ -122,8 +118,7 @@ export default function PrivacyPage() {
 
       <h2>10. Contact</h2>
       <p>
-        Questions or concerns about privacy can be sent to <a href={`mailto:${siteConfig.contactEmail}`}>{siteConfig.contactEmail}</a>{" "}
-        or through our <Link href="/contact/">contact page</Link>.
+        More details about feedback and privacy questions are on our <Link href="/contact/">contact page</Link>.
       </p>
     </StaticPage>
   );

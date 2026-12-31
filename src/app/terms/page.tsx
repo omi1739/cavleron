@@ -104,7 +104,7 @@ export default function TermsPage() {
 
       <h2>12. Contact</h2>
       <p>
-        Questions about these terms can be sent to <a href={`mailto:${siteConfig.contactEmail}`}>{siteConfig.contactEmail}</a>.
+        See the <Link href="/contact/">contact page</Link> for more information.
       </p>
     </StaticPage>
   );

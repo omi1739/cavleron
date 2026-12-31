@@ -114,15 +114,6 @@ Two build steps exist for practical reasons and need no action on your side:
 - `scripts/sync-vendor.mjs` copies the PDF.js **legacy** worker from `node_modules/pdfjs-dist/legacy/build/` to `public/pdf.worker.min.mjs`, OpenCV.js from `node_modules/@techstark/opencv-js/dist/opencv.js` to `public/vendor/opencv.js`, and the Tesseract.js worker, LSTM core and English/Bangla language models into `public/vendor/tesseract/` (used by Release 6 OCR). The legacy PDF worker includes polyfills so PDF previews also work in browsers such as Chrome 136 or Safari 18 (the regular build requires very new JavaScript built-ins). OpenCV.js (~13 MB, with its WebAssembly embedded) is served as a static file and fetched only by the scanner worker when edge detection is first used; `public/vendor/` is git-ignored.
 - `scripts/fix-export-paths.mjs` flattens Next.js 16's per-segment prefetch files on Windows (`out/about/__next.about/__PAGE__.txt` → `out/about/__next.about.__PAGE__.txt`), which otherwise 404 and log console errors during client-side navigation. It is a no-op on macOS/Linux.
 
-## Environment variables
-
-Copy `.env.example` to `.env.local` for local overrides. Both variables are inlined at build time, so rebuild after changing them.
-
-| Variable | Default | Used for |
-| --- | --- | --- |
-| `NEXT_PUBLIC_SITE_URL` | `https://student-toolkit.pages.dev` | Canonical URLs, Open Graph, JSON-LD, `robots.txt`, `sitemap.xml` (no trailing slash) |
-| `NEXT_PUBLIC_CONTACT_EMAIL` | `hello@studenttoolkit.example` | Contact address shown on `/contact/` and legal pages |
-
 ## Deploying to Cloudflare Pages
 
 1. Push the repository to GitHub/GitLab.
@@ -130,7 +121,6 @@ Copy `.env.example` to `.env.local` for local overrides. Both variables are inli
 3. Framework preset: **Next.js (Static HTML Export)** — or set manually:
    - Build command: `npm run build`
    - Build output directory: `out`
-   - Environment variable: `NEXT_PUBLIC_SITE_URL=https://your-domain.example` (and a real `NEXT_PUBLIC_CONTACT_EMAIL`).
 4. Deploy. `public/_headers` is copied to `out/_headers` and applies security headers (CSP, `X-Content-Type-Options`, `Referrer-Policy`, etc.) on Cloudflare Pages and Netlify.
 
 Other hosts: upload the contents of `out/`. If your host does not read `_headers`, configure the same headers manually.
@@ -228,7 +218,6 @@ Unit tests cover byte sniffing (`src/lib/files.ts`), formatting/parsing helpers 
 
 ## Pre-launch checklist
 
-- [ ] Set `NEXT_PUBLIC_SITE_URL` to the real domain and `NEXT_PUBLIC_CONTACT_EMAIL` to a monitored mailbox (the `.example` address cannot receive mail).
 - [ ] Replace placeholder wording in Privacy/Terms if required by your jurisdiction; have a qualified person review them.
 - [ ] Update the service worker `VERSION` string whenever a release changes static assets (or switch to hashed precache lists).
 - [ ] Run `npm run typecheck`, `npm run test`, `npm run build` and a manual pass on Android Chrome, iOS Safari and desktop Chrome/Firefox/Edge.

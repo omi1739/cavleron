@@ -3,8 +3,7 @@ export const siteConfig = {
   tagline: "Free document, PDF & student productivity tools",
   description:
     "Free browser-based tools for students: resize photos and signatures, compress images, convert formats, merge PDFs and create documents. No account, no watermark, no upload.",
-  url: (process.env.NEXT_PUBLIC_SITE_URL || "https://student-toolkit.pages.dev").replace(/\/+$/, ""),
-  contactEmail: process.env.NEXT_PUBLIC_CONTACT_EMAIL || "hello@studenttoolkit.example",
+  url: "https://student-toolkit.pages.dev",
   locale: "en_US",
   language: "en",
 } as const;
