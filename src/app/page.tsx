@@ -249,7 +249,7 @@ export default function HomePage() {
               </h2>
             </div>
             <p className="max-w-sm text-sm leading-relaxed text-ink-soft">
-              Start with the common tools below, filter by category, or search for what you need.
+              Pick a category, jump to a common tool, or search for what you need.
             </p>
           </div>
 

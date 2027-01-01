@@ -608,44 +608,29 @@ await step("Home, legal pages, SEO files and brand assets respond", async () => 
   const home = await page.goto(`${BASE}/`, { waitUntil: "load" });
   assert(home.status() === 200, `home returned ${home.status()}`);
   assert((await page.locator("h1").count()) >= 1, "home has no h1");
-  for (const slug of [
-    "photo-resizer",
-    "signature-resizer",
-    "image-compress",
-    "image-to-pdf",
-    "image-converter",
-    "crop-rotate",
-    "pdf-merge",
-    "document-scanner",
-    "id-card-scanner",
-    "cover-page-maker",
-    "cgpa-calculator",
-    "gpa-calculator",
-    "attendance-calculator",
-    "routine-maker",
-    "study-planner",
-    "exam-countdown",
-    "deadline-tracker",
-    "word-counter",
-    "case-converter",
-    "citation-formatter",
-    "poster-designer",
-    "pdf-split",
-    "pdf-compress",
-    "pdf-to-image",
-    "pdf-page-manager",
-    "pdf-annotate",
-    "pdf-protect",
-    "pdf-insights",
-    "ocr",
-    "qr-code-generator",
-    "barcode-generator",
-    "text-to-pdf",
-    "text-to-image",
-    "image-metadata",
-  ]) {
-    assert((await page.locator(`a[href="/${slug}/"]`).count()) >= 1, `home should link to /${slug}/`);
+  const categoryCards = page.locator('section[aria-label="Tool categories"] button');
+  assert((await categoryCards.count()) === 6, `home should show 6 category cards, got ${await categoryCards.count()}`);
+  for (const category of ["Image & Photo Tools", "PDF Tools", "Student Productivity"]) {
+    await page.getByRole("button", { name: new RegExp(category) }).first().waitFor({ timeout: 5000 });
   }
+  // Common tools stay one tap away without dumping the whole directory.
+  assert(
+    (await page.locator('section[aria-label="Common tools"] a[href="/photo-resizer/"]').count()) >= 1,
+    "home should link to common tools",
+  );
+  assert(
+    (await page.locator('main a[href="/routine-maker/"]').count()) === 0,
+    "home should not list every tool card at once",
+  );
+  // Search still reaches every tool.
+  await page.locator("#tool-search").fill("routine");
+  await page.locator('main a[href="/routine-maker/"]').first().waitFor({ timeout: 5000 });
+  await page.locator("#tool-search").fill("");
+  // Opening a category shows its tools.
+  await page.getByRole("button", { name: /PDF Tools/ }).first().click();
+  await page.locator('main a[href="/pdf-merge/"]').first().waitFor({ timeout: 5000 });
+  await page.getByRole("button", { name: "All categories" }).click();
+
   const ldScripts = await page.locator('script[type="application/ld+json"]').allTextContents();
   assert(ldScripts.length >= 1, "home JSON-LD missing");
   const ld = JSON.parse(ldScripts[0]);
