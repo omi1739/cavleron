@@ -33,9 +33,11 @@ const LIVE_FRAME_EDGE = 400;
 /** How strongly the drawn outline eases towards the newest detection, per frame. */
 const OUTLINE_EASING = 0.3;
 /** Corner movement (normalised) below which two outlines count as the same. */
-const STABLE_TOLERANCE = 0.03;
+const STABLE_TOLERANCE = 0.06;
 /** Consecutive steady outlines before Auto mode fires the shutter. */
-const STABLE_FRAMES = 4;
+const STABLE_FRAMES = 3;
+/** Misses tolerated before the last good outline disappears from view. */
+const OUTLINE_HOLD_MISSES = 3;
 /** Grace period after switching to Auto, so it can never fire by surprise. */
 const AUTO_ARM_DELAY_MS = 1500;
 /** Pause after an auto-capture so the next page can be put in place. */
@@ -361,6 +363,8 @@ export function ScanCameraSession({
   const torchOnRef = useRef(torchOn);
   const stableRef = useRef(0);
   const previousQuadRef = useRef<Quad | null>(null);
+  /** Consecutive frames without a detection — the outline is held this long. */
+  const missRef = useRef(0);
   /** When Auto mode was switched on — it may not fire before this settles. */
   const autoArmedRef = useRef(0);
   const lastCaptureRef = useRef(0);
@@ -435,6 +439,7 @@ export function ScanCameraSession({
   const switchCamera = () => {
     const next = facing === "environment" ? "user" : "environment";
     setFacing(next);
+    missRef.current = 0;
     setLiveQuad(null);
     setLiveDetected(false);
     void startCamera(next);
@@ -717,6 +722,7 @@ export function ScanCameraSession({
       if (queueRef.current.length > 0 || pumpingRef.current || editingRef.current) {
         stableRef.current = 0;
         previousQuadRef.current = null;
+        missRef.current = 0;
         setSteady(0);
         setLiveQuad(null);
         setLiveDetected(false);
@@ -752,19 +758,37 @@ export function ScanCameraSession({
         }
 
         // The drawn outline eases towards this in its own animation frame, so
-        // a detector running a couple of times a second still looks smooth.
-        setLiveQuad(found.detected ? found.quad : null);
-        setLiveDetected(found.detected);
+        // a detector running several times a second still looks smooth.
+        if (found.detected) {
+          missRef.current = 0;
+          setLiveQuad(found.quad);
+          setLiveDetected(true);
 
-        const heldStill =
-          found.detected &&
-          quadArea(found.quad) >= 0.12 &&
-          quadsClose(previousQuadRef.current ?? found.quad, found.quad, STABLE_TOLERANCE);
-        stableRef.current = heldStill ? Math.min(5, stableRef.current + 1) : 1;
-        previousQuadRef.current = found.quad;
+          // Compare against the last *detected* outline only. An empty frame
+          // used to drop its fallback inset in here as the reference, so the
+          // next real detection never counted as "still" and Auto could sit
+          // on "Hold steady" forever on a phone that misses the odd frame.
+          const heldStill =
+            quadArea(found.quad) >= 0.08 &&
+            quadsClose(previousQuadRef.current ?? found.quad, found.quad, STABLE_TOLERANCE);
+          stableRef.current = heldStill ? Math.min(5, stableRef.current + 1) : 1;
+          previousQuadRef.current = found.quad;
+        } else {
+          // A missed frame must not make the outline vanish or cancel a steady
+          // lock immediately — hold both for a few runs so Auto still fires on
+          // a real phone where the odd frame gets missed.
+          missRef.current += 1;
+          if (missRef.current > OUTLINE_HOLD_MISSES) {
+            setLiveDetected(false);
+            setLiveQuad(null);
+            stableRef.current = 0;
+            previousQuadRef.current = null;
+          }
+        }
         setSteady(stableRef.current);
 
         if (
+          found.detected &&
           modeRef.current === "auto" &&
           performance.now() - autoArmedRef.current > AUTO_ARM_DELAY_MS &&
           stableRef.current >= STABLE_FRAMES &&
@@ -778,6 +802,7 @@ export function ScanCameraSession({
         }
       } catch {
         if (!alive) return;
+        missRef.current = 0;
         setLiveQuad(null);
         setLiveDetected(false);
         stableRef.current = 0;
@@ -1098,7 +1123,7 @@ export function ScanCameraSession({
           )}
 
           {/* Live outline, drawn straight over the video — only once the detector really locks on */}
-          {cameraState === "live" && liveDetected && (
+          {cameraState === "live" && liveQuad && (
             <LiveOutline target={liveQuad} settled={settled} box={overlayBox} />
           )}
 

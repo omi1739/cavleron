@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { Icon } from "@/components/icons";
 import { ToolCard } from "@/components/tool-card";
 import {
@@ -23,6 +24,9 @@ export function ToolDirectory() {
       tools: AVAILABLE_TOOLS.filter((tool) => tool.category === category.id),
     })).filter((group) => group.tools.length > 0);
   }, []);
+
+  /** The tools marked `featured` — the "common tools" the home page promises. */
+  const featuredTools = useMemo(() => AVAILABLE_TOOLS.filter((tool) => tool.featured), []);
 
   const searchResults = useMemo(() => {
     if (!normalizedQuery) return [];
@@ -152,6 +156,34 @@ export function ToolDirectory() {
         /* 3. Default homepage view: every available tool, grouped by category,
            so each tool page is reachable (and indexable) from the home page. */
         <div className="space-y-9">
+          {/* The tools the home page promises as "common tools" — the ones
+              marked featured in the tool list, one tap from the top. */}
+          {featuredTools.length > 0 && (
+            <section aria-label="Common tools">
+              <div className="flex items-center gap-2.5 border-b border-line pb-3">
+                <Icon name="star" className="h-5 w-5 shrink-0 text-brand" />
+                <h3 className="font-display text-xl font-bold tracking-[-0.02em] text-ink sm:text-2xl">
+                  Common tools
+                </h3>
+                <span className="text-xs font-medium tabular-nums text-ink-faint">
+                  {featuredTools.length} tools
+                </span>
+              </div>
+              <div className="mt-4 flex flex-wrap gap-2">
+                {featuredTools.map((tool) => (
+                  <Link
+                    key={tool.slug}
+                    href={`/${tool.slug}/`}
+                    className="inline-flex items-center gap-2 rounded-full border border-line bg-card px-3.5 py-2 text-sm font-semibold text-ink-soft transition-colors hover:border-brand hover:text-brand"
+                  >
+                    <Icon name={tool.icon} className="h-4 w-4 shrink-0 text-brand" />
+                    {tool.name}
+                  </Link>
+                ))}
+              </div>
+            </section>
+          )}
+
           {categoryGroups.map(({ category, tools }) => (
             <section key={category.id} aria-label={category.name}>
               {/* Sticks under the site header, so the category grouping stays
