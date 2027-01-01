@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Badge, Button, Field, IconButton, ProgressBar, Segmented, Spinner } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { FileDropzone } from "@/components/tool/file-dropzone";
-import { QuadEditor } from "@/components/tool/quad-editor";
 import { ScanCameraSession } from "@/components/tool/scan-camera-session";
 import { downloadBlob, downloadBlobsSequentially } from "@/lib/download";
 import { cx } from "@/lib/cx";
@@ -45,7 +44,6 @@ interface Draft {
   kind: ImageKind;
   width: number;
   height: number;
-  previewUrl: string;
   quad: Quad;
   detected: boolean;
   note: string | null;
@@ -95,7 +93,7 @@ async function exportPageBlob(blob: Blob, degrees: number, format: "jpeg" | "png
     ctx.drawImage(bitmap, -bitmap.width / 2, -bitmap.height / 2);
     const mime = format === "jpeg" ? "image/jpeg" : "image/png";
     return await new Promise<Blob>((resolve) => {
-      canvas.toBlob((result) => resolve(result ?? blob), mime, format === "jpeg" ? 0.92 : undefined);
+      canvas.toBlob((result) => resolve(result ?? blob), mime, format === "jpeg" ? 0.96 : undefined);
     });
   } finally {
     bitmap.close();
@@ -188,9 +186,12 @@ export function DocumentScannerTool() {
       );
     } catch (err) {
       if (!isCancelled(err)) {
-        setError(
-          getErrorMessage(err, "The page outline could not be detected. You can still drag the four corners by hand."),
+        setDraft((current) =>
+          current && current.file === item.file
+            ? { ...current, quad: insetQuad(0), detected: false, note: null }
+            : current,
         );
+        setError(getErrorMessage(err, "Page edges could not be checked automatically. The whole photo will be used."));
       }
     } finally {
       setDetecting(false);
@@ -200,10 +201,7 @@ export function DocumentScannerTool() {
 
   const closeDraft = () => {
     resetPreview();
-    setDraft((current) => {
-      if (current) releaseUrl(current.previewUrl);
-      return null;
-    });
+    setDraft(null);
   };
 
   const addFiles = (files: File[]) => {
@@ -293,7 +291,7 @@ export function DocumentScannerTool() {
               filter: draft.filter,
               adjust: draft.adjust,
               maxEdge: SCAN_PREVIEW_EDGE,
-              output: { format: "jpeg", quality: 0.82 },
+              output: { format: "jpeg", quality: 0.9 },
             },
           );
           if (previewTokenRef.current !== token) return;
@@ -318,12 +316,9 @@ export function DocumentScannerTool() {
 
   const addPage = async () => {
     if (!draft || adding) return;
-    if (!isUsableQuad(draft.quad, SCAN_MIN_QUAD_AREA[target])) {
-      setError(
-        "Those four corners cross over or are too close together. Drag them to the corners of your page, then add the page again.",
-      );
-      return;
-    }
+    // Detection always resolves to a usable quad; if anything ever went wrong
+    // the whole photo is used rather than blocking the page.
+    const quad = isUsableQuad(draft.quad, SCAN_MIN_QUAD_AREA[target]) ? draft.quad : insetQuad(0);
     setError(null);
     setAdding(true);
     setAddProgress(0);
@@ -332,11 +327,11 @@ export function DocumentScannerTool() {
         draft.file,
         draft.kind,
         {
-          quad: draft.quad,
+          quad,
           filter: draft.filter,
           adjust: draft.adjust,
           maxEdge: SCAN_PAGE_EDGE,
-          output: { format: "jpeg", quality: 0.92 },
+          output: { format: "jpeg", quality: 0.96 },
         },
         (value) => setAddProgress(value),
       );
@@ -412,15 +407,13 @@ export function DocumentScannerTool() {
     try {
       const validated = await validateImageFile(file);
       const info = await inspectImage(file, validated.kind);
-      const previewUrl = trackUrl(URL.createObjectURL(file));
       const next: Draft = {
         file,
         name: file.name || "photo",
         kind: validated.kind,
         width: info.width,
         height: info.height,
-        previewUrl,
-        quad: insetQuad(0.05),
+        quad: insetQuad(0),
         detected: false,
         note: null,
         filter: DEFAULT_FILTER[mode],
@@ -498,7 +491,6 @@ export function DocumentScannerTool() {
     }
   };
 
-  const usableQuad = draft ? isUsableQuad(draft.quad, SCAN_MIN_QUAD_AREA[target]) : true;
   const filterOption = SCAN_FILTER_OPTIONS.find((option) => option.id === draft?.filter);
   const targetOption = SCAN_TARGET_OPTIONS.find((option) => option.id === target);
 
@@ -555,7 +547,7 @@ export function DocumentScannerTool() {
           <ul className="mt-4 grid gap-2 text-sm text-ink-soft sm:grid-cols-3">
             <li className="flex items-start gap-2">
               <Icon name="check" className="mt-0.5 h-4 w-4 shrink-0 text-brand" />
-              Finds the page, corners stay draggable
+              Finds the page and straightens it automatically
             </li>
             <li className="flex items-start gap-2">
               <Icon name="check" className="mt-0.5 h-4 w-4 shrink-0 text-brand" />
@@ -583,186 +575,133 @@ export function DocumentScannerTool() {
       )}
 
       {draft && (
-        <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
-          {/* Page outline */}
-          <section aria-label="Page outline" className="rounded-3xl border border-line bg-card p-4 shadow-card sm:p-6">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
-              <div className="min-w-0">
-                <p className="truncate text-sm font-bold text-ink" title={draft.name}>
-                  {draft.name}
-                </p>
-                <p className="mt-0.5 text-xs text-ink-faint">
-                  {formatDimension(draft.width, draft.height)} · {IMAGE_LABEL[draft.kind]}
-                </p>
-              </div>
-              <Button
-                variant="secondary"
-                size="sm"
-                icon="swap"
-                disabled={adding || detecting}
-                onClick={() => {
-                  closeDraft();
-                  setCameraOpen(false);
-                }}
-              >
-                Change photo
-              </Button>
+        <section aria-label="Review the page" className="rounded-3xl border border-line bg-card p-4 shadow-card sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
+            <div className="min-w-0">
+              <p className="truncate text-sm font-bold text-ink" title={draft.name}>
+                {draft.name}
+              </p>
+              <p className="mt-0.5 text-xs text-ink-faint">
+                {formatDimension(draft.width, draft.height)} · {IMAGE_LABEL[draft.kind]}
+              </p>
             </div>
-
-            <div className="mt-4">
-              <h2 className="text-[13px] font-semibold text-ink">Page outline</h2>
-              {detecting ? (
-                <div className="mt-3 space-y-2">
-                  <ProgressBar value={detectProgress} label={detectLabel ?? "Finding the page edges…"} />
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    icon="x"
-                    onClick={() => {
-                      cancelScanProcessing();
-                      setDetecting(false);
-                    }}
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              ) : (
-                <p className="mt-1 text-xs leading-relaxed text-ink-faint">
-                  {draft.detected
-                    ? "The page outline was found automatically. Drag any corner if it is slightly off, or press Detect edges again."
-                    : "Drag the four corners to the corners of your page."}
-                </p>
-              )}
-              {draft.note && !detecting && (
-                <Alert tone="warning" className="mt-3">
-                  {draft.note}
-                </Alert>
-              )}
-            </div>
-
-            <QuadEditor
-              quad={draft.quad}
-              disabled={detecting || adding}
-              onChange={(quad) => setDraft((current) => (current ? { ...current, quad } : current))}
+            <Button
+              variant="secondary"
+              size="sm"
+              icon="swap"
+              disabled={adding || detecting}
+              onClick={() => {
+                closeDraft();
+                setCameraOpen(false);
+              }}
             >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={draft.previewUrl}
-                alt="Your photo with the page outline drawn on it"
-                className="block h-auto max-h-[420px] w-auto max-w-full"
-              />
-            </QuadEditor>
+              Change photo
+            </Button>
+          </div>
 
-            <div className="mt-3 flex flex-wrap gap-2">
-              <Button
-                variant="secondary"
-                size="sm"
-                icon="scan"
-                disabled={detecting || adding}
-                onClick={() => void runDetection(draft, target)}
-              >
-                Detect edges again
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={detecting || adding}
-                onClick={() => setDraft((current) => (current ? { ...current, quad: insetQuad(0.05) } : current))}
-              >
-                Reset corners
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={detecting || adding}
-                onClick={() => setDraft((current) => (current ? { ...current, quad: insetQuad(0) } : current))}
-              >
-                Whole photo
-              </Button>
-            </div>
-            {!usableQuad && (
-              <p className="mt-2 text-xs font-medium text-danger" role="alert">
-                These corners cross over or are too close together — drag them to the corners of your page.
+          <div className="mt-4">
+            {detecting ? (
+              <div className="space-y-2">
+                <ProgressBar value={detectProgress} label={detectLabel ?? "Finding the page edges…"} />
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon="x"
+                  onClick={() => {
+                    cancelScanProcessing();
+                    setDetecting(false);
+                  }}
+                >
+                  Cancel
+                </Button>
+              </div>
+            ) : (
+              <p className="text-xs leading-relaxed text-ink-faint">
+                {draft.detected
+                  ? "The page was found and straightened automatically. Pick a filter and add it to your document."
+                  : "The whole photo was kept and cleaned up automatically. Pick a filter and add it to your document."}
               </p>
             )}
-            <p className="mt-2 text-xs leading-relaxed text-ink-faint">
-              Use the arrow keys on a corner to nudge it by a pixel; hold Shift for bigger steps.
-            </p>
-          </section>
+            {draft.note && !detecting && (
+              <Alert tone="warning" className="mt-3">
+                {draft.note}
+              </Alert>
+            )}
+          </div>
 
-          {/* Filter + preview */}
-          <section aria-label="Filter and preview" className="rounded-3xl border border-line bg-card p-4 shadow-card sm:p-6">
-            <h2 className="text-[13px] font-semibold text-ink">Filter</h2>
-            <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Scan filter">
-              {SCAN_FILTER_OPTIONS.map((option) => {
-                const active = draft.filter === option.id;
-                return (
-                  <button
-                    key={option.id}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => setDraft((current) => (current ? { ...current, filter: option.id } : current))}
-                    className={cx(
-                      "rounded-lg border px-3 py-1.5 text-[13px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand",
-                      active
-                        ? "border-brand bg-brand text-white"
-                        : "border-line-strong bg-card text-ink-soft hover:border-brand/40 hover:text-ink",
-                    )}
-                  >
-                    {option.label}
-                  </button>
-                );
-              })}
-            </div>
-            {filterOption && <p className="mt-2 text-xs leading-relaxed text-ink-faint">{filterOption.hint}</p>}
+          <div className="mt-4 grid gap-5 lg:grid-cols-2 lg:items-start">
+            <div>
+              <h2 className="text-[13px] font-semibold text-ink">Filter</h2>
+              <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Scan filter">
+                {SCAN_FILTER_OPTIONS.map((option) => {
+                  const active = draft.filter === option.id;
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setDraft((current) => (current ? { ...current, filter: option.id } : current))}
+                      className={cx(
+                        "rounded-lg border px-3 py-1.5 text-[13px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand",
+                        active
+                          ? "border-brand bg-brand text-white"
+                          : "border-line-strong bg-card text-ink-soft hover:border-brand/40 hover:text-ink",
+                      )}
+                    >
+                      {option.label}
+                    </button>
+                  );
+                })}
+              </div>
+              {filterOption && <p className="mt-2 text-xs leading-relaxed text-ink-faint">{filterOption.hint}</p>}
 
-            <div className="mt-5 space-y-3">
-              {(
-                [
-                  { key: "shadow", label: "Shadow cleanup", min: 0, max: 100 },
-                  { key: "brightness", label: "Brightness", min: -60, max: 60 },
-                  { key: "contrast", label: "Contrast", min: -60, max: 60 },
-                  { key: "sharpen", label: "Sharpening", min: 0, max: 100 },
-                ] as const
-              ).map((control) => {
-                const value = draft.adjust[control.key] ?? 0;
-                return (
-                  <div key={control.key}>
-                    <div className="flex items-center justify-between text-[13px]">
-                      <label htmlFor={`scan-${control.key}`} className="font-semibold text-ink">
-                        {control.label}
-                      </label>
-                      <span className="font-mono text-xs tabular-nums text-ink-soft">{value}</span>
+              <div className="mt-5 space-y-3">
+                {(
+                  [
+                    { key: "shadow", label: "Shadow cleanup", min: 0, max: 100 },
+                    { key: "brightness", label: "Brightness", min: -60, max: 60 },
+                    { key: "contrast", label: "Contrast", min: -60, max: 60 },
+                    { key: "sharpen", label: "Sharpening", min: 0, max: 100 },
+                  ] as const
+                ).map((control) => {
+                  const value = draft.adjust[control.key] ?? 0;
+                  return (
+                    <div key={control.key}>
+                      <div className="flex items-center justify-between text-[13px]">
+                        <label htmlFor={`scan-${control.key}`} className="font-semibold text-ink">
+                          {control.label}
+                        </label>
+                        <span className="font-mono text-xs tabular-nums text-ink-soft">{value}</span>
+                      </div>
+                      <input
+                        id={`scan-${control.key}`}
+                        className="range"
+                        type="range"
+                        min={control.min}
+                        max={control.max}
+                        step={1}
+                        value={value}
+                        onChange={(event) => {
+                          const next = Number(event.target.value);
+                          setDraft((current) =>
+                            current ? { ...current, adjust: { ...current.adjust, [control.key]: next } } : current,
+                          );
+                        }}
+                      />
                     </div>
-                    <input
-                      id={`scan-${control.key}`}
-                      className="range"
-                      type="range"
-                      min={control.min}
-                      max={control.max}
-                      step={1}
-                      value={value}
-                      onChange={(event) => {
-                        const next = Number(event.target.value);
-                        setDraft((current) =>
-                          current ? { ...current, adjust: { ...current.adjust, [control.key]: next } } : current,
-                        );
-                      }}
-                    />
-                  </div>
-                );
-              })}
-              <button
-                type="button"
-                className="text-xs font-semibold text-brand underline decoration-brand/30 underline-offset-2"
-                onClick={() => setDraft((current) => (current ? { ...current, adjust: {} } : current))}
-              >
-                Reset adjustments
-              </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  className="text-xs font-semibold text-brand underline decoration-brand/30 underline-offset-2"
+                  onClick={() => setDraft((current) => (current ? { ...current, adjust: {} } : current))}
+                >
+                  Reset adjustments
+                </button>
+              </div>
             </div>
 
-
-            <div className="mt-5 border-t border-line pt-4">
+            <div>
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-[13px] font-semibold text-ink">Corrected preview</h2>
                 <span className="inline-flex items-center gap-1.5 text-xs tabular-nums text-ink-faint">
@@ -788,56 +727,56 @@ export function DocumentScannerTool() {
                 The preview is scaled for speed. The page you add keeps your full photo resolution (up to{" "}
                 {SCAN_PAGE_EDGE.toLocaleString()} px on the longest side).
               </p>
-            </div>
 
-            <div className="mt-5 border-t border-line pt-4">
-              {adding ? (
-                <div className="space-y-2.5">
-                  <ProgressBar value={addProgress} label="Adding the page…" />
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    icon="x"
-                    onClick={() => {
-                      cancelScanProcessing();
-                      setAdding(false);
-                    }}
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              ) : (
-                <div className="flex flex-wrap items-center gap-3">
-                  <Button size="lg" icon="plus" onClick={() => void addPage()} disabled={detecting || !usableQuad}>
-                    {pages.length === 0 ? "Add page to document" : `Add page ${pages.length + 1}`}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    icon="scan"
-                    disabled={detecting}
-                    onClick={() => {
-                      closeDraft();
-                      setCameraOpen(true);
-                    }}
-                  >
-                    Retake
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    icon="x"
-                    disabled={detecting}
-                    onClick={() => {
-                      closeDraft();
-                      openNextPending();
-                    }}
-                  >
-                    Skip photo
-                  </Button>
-                </div>
-              )}
+              <div className="mt-5 border-t border-line pt-4">
+                {adding ? (
+                  <div className="space-y-2.5">
+                    <ProgressBar value={addProgress} label="Adding the page…" />
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      icon="x"
+                      onClick={() => {
+                        cancelScanProcessing();
+                        setAdding(false);
+                      }}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Button size="lg" icon="plus" onClick={() => void addPage()} disabled={detecting}>
+                      {pages.length === 0 ? "Add page to document" : `Add page ${pages.length + 1}`}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      icon="scan"
+                      disabled={detecting}
+                      onClick={() => {
+                        closeDraft();
+                        setCameraOpen(true);
+                      }}
+                    >
+                      Retake
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      icon="x"
+                      disabled={detecting}
+                      onClick={() => {
+                        closeDraft();
+                        openNextPending();
+                      }}
+                    >
+                      Skip photo
+                    </Button>
+                  </div>
+                )}
+              </div>
             </div>
-          </section>
-        </div>
+          </div>
+        </section>
       )}
       {pages.length > 0 && (
         <section aria-label="Scanned pages" className="rounded-3xl border border-line bg-card p-4 shadow-card sm:p-6">

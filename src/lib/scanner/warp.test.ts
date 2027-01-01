@@ -46,6 +46,17 @@ describe("createImage / resizeImage / scaleToMaxEdge", () => {
     expect(pixel(smaller, 4, 4)).toEqual([200, 100, 50]);
   });
 
+  it("averages pixels when shrinking so sharp edges do not alias", () => {
+    const striped = paint(64, 64, (x) => (x % 2 === 0 ? [0, 0, 0] : [255, 255, 255]));
+    const small = resizeImage(striped, 8, 8);
+    for (let y = 0; y < 8; y += 1) {
+      for (let x = 0; x < 8; x += 1) {
+        expect(pixel(small, x, y)[0]).toBeGreaterThanOrEqual(120);
+        expect(pixel(small, x, y)[0]).toBeLessThanOrEqual(135);
+      }
+    }
+  });
+
   it("never enlarges when scaling to a max edge", () => {
     const source = createImage(200, 100);
     expect(scaleToMaxEdge(source, 400)).toBe(source);

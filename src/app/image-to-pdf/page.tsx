@@ -27,7 +27,7 @@ const steps = [
   },
   {
     title: "Adjust each page, and read its text",
-    body: "Every photo opens with the detected outline on it: drag the four corners onto the page, pick a filter, and fine-tune brightness, contrast and sharpness. You can stamp a text watermark across the page, sign it on a drawing pad and drag the signature into place, and Recognize text reads the printed words — English, Bangla or both — into an editable box you can copy or download as a .txt file.",
+    body: "Every photo opens already straightened, with the page found automatically — no corner dragging. Pick a filter and fine-tune brightness, contrast and sharpness while the corrected preview updates. You can stamp a text watermark across the page, sign it on a drawing pad and drag the signature into place, and Recognize text reads the printed words — English, Bangla or both — into an editable box you can copy or download as a .txt file.",
   },
   {
     title: "Order and rotate the pages",
@@ -47,7 +47,7 @@ const faqs = [
   {
     question: "Can I scan a paper document straight into the PDF?",
     answer:
-      "Yes. Tap Scan with camera to open the full-screen viewfinder — the page outline is found live and drawn over the video, so you can see what the camera is locking on to. Single mode reviews one photo at a time: drag the four corners onto the page, pick a filter and save it. Batch mode lets you shoot page after page while each photo is cropped and enhanced in the background; tap any thumbnail to correct its corners or change its filter. Auto mode goes further and fires the shutter by itself once the outline has held still, which is the fastest way to walk through a stack of pages. The top bar also holds toggles for the shutter sound, the flash (Auto reads the brightness of the scene), and turning landscape shots upright. The microphone is never requested, the camera switches off as soon as you leave, and every photo stays on your device.",
+      "Yes. Tap Scan with camera to open the full-screen viewfinder — the page outline is found live and drawn over the video, so you can see what the camera is locking on to. Single mode reviews one photo at a time: the page is already straightened and cleaned up, so you just pick a filter and save it. Batch mode lets you shoot page after page while each photo is straightened and enhanced in the background; tap any thumbnail to review it, change its filter or read its text. Auto mode goes further and fires the shutter by itself once the outline has held still, which is the fastest way to walk through a stack of pages. The top bar also holds toggles for the shutter sound, the flash (Auto reads the brightness of the scene), and turning landscape shots upright. The microphone is never requested, the camera switches off as soon as you leave, and every photo stays on your device.",
   },
   {
     question: "Can it read the text on my scans?",

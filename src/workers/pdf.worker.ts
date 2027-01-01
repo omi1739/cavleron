@@ -73,10 +73,10 @@ const QUALITY_MAX_EDGE: Record<PdfImageQuality, number | null> = {
 };
 
 const QUALITY_JPEG: Record<PdfImageQuality, number> = {
-  original: 0.92,
-  high: 0.86,
-  medium: 0.78,
-  low: 0.68,
+  original: 0.96,
+  high: 0.93,
+  medium: 0.84,
+  low: 0.72,
 };
 
 function canvasToBlob(canvas: OffscreenCanvas, type: string, quality?: number): Promise<Blob> {

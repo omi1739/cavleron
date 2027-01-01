@@ -5,7 +5,6 @@ import { Alert, Button, Field, ProgressBar, Segmented, Spinner } from "@/compone
 import { Icon } from "@/components/icons";
 import { CameraCapture } from "@/components/tool/camera-capture";
 import { FileDropzone } from "@/components/tool/file-dropzone";
-import { QuadEditor } from "@/components/tool/quad-editor";
 import { downloadBlob } from "@/lib/download";
 import { getErrorMessage } from "@/lib/errors";
 import { IMAGE_LABEL, inspectImage, validateImageFile, type ImageKind } from "@/lib/files";
@@ -35,12 +34,16 @@ interface SideState {
   kind: ImageKind;
   width: number;
   height: number;
-  sourceUrl: string;
   quad: Quad;
   detected: boolean;
   note: string | null;
   filter: ScanFilter;
   preview: SidePreview | null;
+}
+
+/** Detection always returns a usable quad; fall back to the whole photo if not. */
+function safeCardQuad(quad: Quad): Quad {
+  return isUsableQuad(quad, 0.02) ? quad : insetQuad(0);
 }
 
 const SIDE_COPY: Record<SideKey, { title: string; hint: string }> = {
@@ -103,10 +106,10 @@ export function IdCardScannerTool() {
         side.file,
         side.kind,
         {
-          quad: side.quad,
+          quad: safeCardQuad(side.quad),
           filter: side.filter,
           maxEdge: SIDE_PREVIEW_EDGE,
-          output: { format: "jpeg", quality: 0.82 },
+          output: { format: "jpeg", quality: 0.9 },
         },
       );
       if (tokensRef.current[key] !== token) return;
@@ -130,9 +133,7 @@ export function IdCardScannerTool() {
     try {
       const validated = await validateImageFile(file);
       const info = await inspectImage(file, validated.kind);
-      const sourceUrl = trackUrl(URL.createObjectURL(file));
       const previous = sides[key];
-      releaseUrl(previous?.sourceUrl);
       releaseUrl(previous?.preview?.url);
 
       const next: SideState = {
@@ -141,8 +142,7 @@ export function IdCardScannerTool() {
         kind: validated.kind,
         width: info.width,
         height: info.height,
-        sourceUrl,
-        quad: insetQuad(0.08),
+        quad: insetQuad(0),
         detected: false,
         note: null,
         filter: "auto",
@@ -166,7 +166,17 @@ export function IdCardScannerTool() {
           );
         } catch (err) {
           if (!isCancelled(err)) {
-            setError(getErrorMessage(err, "The card outline could not be detected. Drag the corners by hand."));
+            setSides((current) =>
+              current[key] && current[key]!.file === file
+                ? {
+                    ...current,
+                    [key]: { ...current[key]!, quad: insetQuad(0), detected: false, note: null },
+                  }
+                : current,
+            );
+            setError(
+              getErrorMessage(err, "Automatic card detection could not finish, so the whole photo will be used."),
+            );
           }
         } finally {
           setBusy((current) => (current?.side === key ? null : current));
@@ -197,7 +207,6 @@ export function IdCardScannerTool() {
   const removeSide = (key: SideKey) => {
     const side = sides[key];
     if (side) {
-      releaseUrl(side.sourceUrl);
       releaseUrl(side.preview?.url);
     }
     setSides((current) => ({ ...current, [key]: null }));
@@ -206,10 +215,6 @@ export function IdCardScannerTool() {
 
   const createPdf = async () => {
     if (!front || exporting) return;
-    if (!isUsableQuad(front.quad, 0.02) || (back && !isUsableQuad(back.quad, 0.02))) {
-      setError("One of the card outlines crosses over or is too small. Fix the corners before creating the PDF.");
-      return;
-    }
     setError(null);
     setResult(null);
     setExporting(true);
@@ -218,10 +223,10 @@ export function IdCardScannerTool() {
     try {
       const renderSide = async (side: SideState) => {
         const page = await renderScanPage(side.file, side.kind, {
-          quad: side.quad,
+          quad: safeCardQuad(side.quad),
           filter: side.filter,
           maxEdge: SIDE_EXPORT_EDGE,
-          output: { format: "jpeg", quality: 0.92 },
+          output: { format: "jpeg", quality: 0.96 },
         });
         return {
           bytes: await page.blob.arrayBuffer(),
@@ -317,19 +322,6 @@ export function IdCardScannerTool() {
                 {side.note}
               </Alert>
             )}
-            <QuadEditor
-              quad={side.quad}
-              disabled={busyHere || exporting}
-              onChange={(quad) => patchSide(key, { quad })}
-              className="mt-3"
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={side.sourceUrl}
-                alt={`Photo of the ${key} of the card with the outline drawn on it`}
-                className="block h-auto max-h-[320px] w-auto max-w-full"
-              />
-            </QuadEditor>
 
             <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label={`${copy.title} filter`}>
               {SCAN_FILTER_OPTIONS.map((option) => {

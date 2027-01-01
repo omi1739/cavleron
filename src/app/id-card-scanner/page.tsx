@@ -21,15 +21,15 @@ export const metadata: Metadata = buildMetadata({
 const steps = [
   {
     title: "Photograph the front of the card",
-    body: "Put the card on a plain, flat surface in good light. Add a photo from your gallery or press Use the camera. The scanner looks for the card outline and places draggable corners on it.",
+    body: "Put the card on a plain, flat surface in good light. Add a photo from your gallery or press Use the camera. The scanner finds the card outline and straightens it automatically.",
   },
   {
     title: "Photograph the back as well",
     body: "Add the back the same way — this step is optional if your document only needs one side. Each side is corrected and cleaned on its own.",
   },
   {
-    title: "Check the outline and filter",
-    body: "Drag the corners so they sit exactly on the card edges, and pick a filter for each side. Auto-enhance and Document cleanup remove shadows and even out the card background.",
+    title: "Check the cleaned-up card and filter",
+    body: "The card is straightened and cleaned automatically — there are no corners to drag. Pick a filter for each side; Auto-enhance and Document cleanup remove shadows and even out the card background.",
   },
   {
     title: "Choose the layout and create the PDF",
@@ -46,7 +46,7 @@ const faqs = [
   {
     question: "Does this work with a photo taken on my phone?",
     answer:
-      "That is exactly what it is for. Take the photo in good light with the card flat and filling most of the frame, then add it here. The corners are placed automatically and you can drag them if anything needs adjusting.",
+      "That is exactly what it is for. Take the photo in good light with the card flat and filling most of the frame, then add it here. The card is found, straightened and cleaned automatically; if its edge is hard to see, the whole photo is cleaned instead of guessing a bad crop.",
   },
   {
     question: "Are my ID documents uploaded or stored?",
@@ -54,9 +54,9 @@ const faqs = [
       "No. Your photos are read into memory in your browser, corrected by a Web Worker on your device, and the PDF is built locally. Nothing is uploaded to our servers and nothing is saved after you close the page.",
   },
   {
-    question: "Why is the outline sometimes in the wrong place?",
+    question: "What happens if the card edge is hard to see?",
     answer:
-      "Edge detection needs a visible contrast between the card and the surface behind it. A patterned or very dark background, or a card that is mostly hidden by a shadow, can confuse it — the tool then warns you and you drag the four corners to the card edges yourself.",
+      "Edge detection works best when the card contrasts with the surface behind it. If the scanner cannot find a reliable card outline — a patterned or very dark background, or a card mostly hidden by a shadow — it keeps the whole photo and cleans it up instead, so you still get a usable scan rather than a bad crop.",
   },
   {
     question: "Which page size should I choose for an official form?",

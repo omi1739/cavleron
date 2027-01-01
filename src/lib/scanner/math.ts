@@ -1,9 +1,9 @@
 /**
  * Pure geometry helpers for document scanning.
  *
- * Shared by the scanner worker and the interactive corner editor, and covered
- * by unit tests. All quad coordinates are normalised (0–1) against the source
- * image, so they scale cleanly between the preview and full resolution.
+ * Shared by the scanner worker, camera viewfinder and preview tools, and
+ * covered by unit tests. All quad coordinates are normalised (0–1) against the
+ * source image, so they scale cleanly between the preview and full resolution.
  */
 
 export interface Point {

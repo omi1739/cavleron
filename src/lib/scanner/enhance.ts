@@ -196,36 +196,51 @@ export function applyGrayscale(image: RgbaImage): void {
 }
 
 /**
- * Neutralise a colour cast by pulling the image's average colour towards grey
- * (the grey-world assumption). A page shot under warm or mixed light comes back
- * looking like paper instead of yellow or blue, which a plain brightness boost
- * can never fix. `strength` (0–1) limits how much of the cast is removed so
- * photos keep their own colours.
+ * Neutralise the light's colour cast using the brightest, most neutral part of
+ * the photo as the paper reference (a white-patch estimate). A page shot under
+ * warm indoor light or mixed daylight comes back looking like white paper
+ * instead of yellow or blue, and unlike a whole-image average, dark ink or a
+ * large coloured logo cannot skew the result. `strength` (0–1) limits how much
+ * of the cast is removed so photos keep some of their own atmosphere.
  */
 export function applyWhiteBalance(image: RgbaImage, strength = 0.6): void {
   const amount = clampNumber(strength, 0, 1);
   if (amount <= 0) return;
   const { data } = image;
-  const pixels = data.length / 4;
-  if (pixels === 0) return;
+  if (data.length < 4) return;
 
-  let red = 0;
-  let green = 0;
-  let blue = 0;
+  const { histogram, total } = buildHistogram(image);
+  const cut = percentileValue(histogram, total, 0.7);
+  let sumRed = 0;
+  let sumGreen = 0;
+  let sumBlue = 0;
+  let weight = 0;
   for (let i = 0; i < data.length; i += 4) {
-    red += data[i];
-    green += data[i + 1];
-    blue += data[i + 2];
+    const red = data[i];
+    const green = data[i + 1];
+    const blue = data[i + 2];
+    if (luma(red, green, blue) < cut) continue;
+    // Near-neutral bright pixels are the most likely paper reference.
+    const spread = Math.max(red, green, blue) - Math.min(red, green, blue);
+    const sampleWeight = 1 / (1 + spread / 32);
+    sumRed += red * sampleWeight;
+    sumGreen += green * sampleWeight;
+    sumBlue += blue * sampleWeight;
+    weight += sampleWeight;
   }
-  red /= pixels;
-  green /= pixels;
-  blue /= pixels;
+  if (weight <= 0) return;
 
-  const grey = (red + green + blue) / 3;
-  if (grey < 1 || red < 1 || green < 1 || blue < 1) return;
-  const gainRed = 1 + (grey / red - 1) * amount;
-  const gainGreen = 1 + (grey / green - 1) * amount;
-  const gainBlue = 1 + (grey / blue - 1) * amount;
+  const red = sumRed / weight;
+  const green = sumGreen / weight;
+  const blue = sumBlue / weight;
+  if (red < 1 || green < 1 || blue < 1) return;
+
+  const target = 248;
+  const mixGain = (channel: number) => clampNumber(1 + (target / channel - 1) * amount, 0.5, 2.6);
+  const gainRed = mixGain(red);
+  const gainGreen = mixGain(green);
+  const gainBlue = mixGain(blue);
+  if (Math.abs(gainRed - 1) < 0.003 && Math.abs(gainGreen - 1) < 0.003 && Math.abs(gainBlue - 1) < 0.003) return;
 
   for (let i = 0; i < data.length; i += 4) {
     data[i] = data[i] * gainRed;
@@ -248,9 +263,9 @@ export function applyOtsuThreshold(image: RgbaImage): number {
   return threshold;
 }
 
-/** Gentle unsharp mask (cross kernel) for crisper text edges. */
+/** Unsharp mask (cross kernel) for crisper text edges. */
 export function applySharpen(image: RgbaImage, amount: number): void {
-  const strength = clampNumber(amount, 0, 100) / 200;
+  const strength = clampNumber(amount, 0, 100) / 140;
   if (strength <= 0) return;
 
   const { width, height, data } = image;
@@ -286,43 +301,50 @@ function runNamedFilter(image: RgbaImage, filter: ScanFilter): void {
     case "original":
       return;
     case "auto":
-      // Natural but shadow-cleaned: remove the light's colour cast first, even
-      // out uneven lighting, then stretch gently. The old recipe pushed
-      // contrast and sharpening hard, which greyed pages out and crushed their
-      // mid-tones instead of looking like real paper.
-      applyWhiteBalance(image, 0.6);
-      applyShadowRemoval(image, 60);
-      applyLevels(image, 0.01, 0.99);
+      // The CamScanner-style default: pull the light's colour cast out using
+      // the paper as a white reference, flatten shadows, snap the paper to
+      // white and ink to black, then sharpen so text stays crisp.
+      applyWhiteBalance(image, 0.72);
+      applyShadowRemoval(image, 74);
+      applyLevels(image, 0.006, 0.985);
+      applySaturation(image, 1.06);
       applyContrast(image, 6);
-      applySharpen(image, 15);
+      applySharpen(image, 24);
       return;
     case "color":
+      applyWhiteBalance(image, 0.35);
+      applyShadowRemoval(image, 35);
       applyLevels(image, 0.004, 0.996);
-      applySaturation(image, 1.2);
-      applyContrast(image, 8);
+      applySaturation(image, 1.16);
+      applyContrast(image, 7);
+      applySharpen(image, 12);
       return;
     case "grayscale":
       applyGrayscale(image);
-      applyLevels(image, 0.005, 0.995);
-      applyContrast(image, 10);
+      applyShadowRemoval(image, 62);
+      applyLevels(image, 0.006, 0.985);
+      applyContrast(image, 12);
+      applySharpen(image, 18);
       return;
     case "bw":
-      applyShadowRemoval(image, 70);
+      applyShadowRemoval(image, 78);
       applyGrayscale(image);
       applyLevels(image, 0.01, 0.99);
       applyOtsuThreshold(image);
       return;
     case "highContrast":
-      applyShadowRemoval(image, 60);
+      applyShadowRemoval(image, 70);
       applyLevels(image, 0.01, 0.99);
       applyContrast(image, 45);
+      applySharpen(image, 15);
       return;
     case "cleanup":
-      applyWhiteBalance(image, 0.6);
-      applyShadowRemoval(image, 80);
-      applyLevels(image, 0.015, 0.985);
-      applyContrast(image, 14);
-      applySharpen(image, 20);
+      applyWhiteBalance(image, 0.78);
+      applyShadowRemoval(image, 86);
+      applyLevels(image, 0.01, 0.98);
+      applySaturation(image, 1.02);
+      applyContrast(image, 12);
+      applySharpen(image, 28);
       return;
     default:
       return;

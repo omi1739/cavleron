@@ -126,7 +126,7 @@ export async function applyPageMarks(source: Blob, marks: PageMarks | null | und
     if (watermark) drawWatermark(ctx, canvas.width, canvas.height, watermark);
     if (signature) await drawSignature(ctx, canvas.width, canvas.height, signature);
 
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.94));
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.96));
     return blob ?? source;
   } finally {
     bitmap.close();

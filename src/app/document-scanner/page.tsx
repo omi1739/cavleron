@@ -24,8 +24,8 @@ const steps = [
     body: "Choose Document, Book page, Receipt or ID/card so edge detection knows what to look for. Take a photo with the camera, or drop one or more photos from your gallery. The camera only turns on when you press Start camera.",
   },
   {
-    title: "Check the page outline",
-    body: "The scanner looks for the page outline and puts four draggable corners on it. If anything is off, drag a corner (or use the arrow keys) until the outline matches the paper — nothing is cropped until you add the page.",
+    title: "Check the cleaned-up page",
+    body: "The scanner finds the page, straightens the perspective and flattens shadows automatically — there are no corners to drag. You see the corrected preview before anything is added; if a photo has no clear edge, the whole frame is kept so nothing is lost.",
   },
   {
     title: "Pick a filter and adjust",
@@ -41,7 +41,7 @@ const faqs = [
   {
     question: "How does the scanner find the page?",
     answer:
-      "It loads OpenCV.js on demand and looks for the largest four-sided shape in the photo (edge detection followed by a contour approximation). If no clear page outline is found, it places a best-guess outline and says so — your photo is never cropped silently. You always see the outline and the corrected preview before a page is added.",
+      "It loads OpenCV.js on demand and looks for the page with several complementary passes — contrast-normalised edges, a bright-paper region mask and a local-brightness mask — then turns the strongest four-sided shape into a straightened page. If no reliable page shape is found it keeps the whole photo instead of guessing a crop, so nothing is lost. You always see the corrected preview before a page is added.",
   },
   {
     question: "Why does the first scan take a little longer?",
@@ -61,7 +61,7 @@ const faqs = [
   {
     question: "What happens with book pages and receipts?",
     answer:
-      "Book pages and receipts are often long and narrow or curve into a spine. Choose Book page or Receipt before you add the photo: the scanner then accepts smaller outlines and a narrower shape, and starts with a stronger cleanup filter. You can still drag the corners to keep the part you want.",
+      "Book pages and receipts are often long and narrow or curve into a spine. Choose Book page or Receipt before you add the photo: the scanner then accepts smaller outlines and a narrower shape, and starts with a stronger cleanup filter. It still straightens and cleans the page automatically.",
   },
   {
     question: "Can I scan more than one page?",

@@ -17,7 +17,7 @@ import {
   suggestRotation,
   type Quad,
 } from "@/lib/scanner/math";
-import { SCAN_PAGE_EDGE, type ScanTarget } from "@/lib/scanner/types";
+import { SCAN_MIN_QUAD_AREA, SCAN_PAGE_EDGE, type ScanTarget } from "@/lib/scanner/types";
 import { describeCameraError } from "./camera-capture";
 import { ScanPageEditor, type ScanEditorValue } from "./scan-page-editor";
 
@@ -29,7 +29,7 @@ const LIVE_INTERVAL_MS = 150;
 /** Never run detections back-to-back — a slow phone needs breathing room. */
 const LIVE_MIN_GAP_MS = 60;
 /** Longest side of the viewfinder frame grabbed for live detection. */
-const LIVE_FRAME_EDGE = 400;
+const LIVE_FRAME_EDGE = 512;
 /** How strongly the drawn outline eases towards the newest detection, per frame. */
 const OUTLINE_EASING = 0.3;
 /** Corner movement (normalised) below which two outlines count as the same. */
@@ -410,8 +410,10 @@ export function ScanCameraSession({
           audio: false,
           video: {
             facingMode: { ideal: requested },
-            width: { ideal: 1920 },
-            height: { ideal: 1080 },
+            // Prefer a high-resolution stream so captured pages stay crisp;
+            // phones that top out at 1080p simply pick their closest mode.
+            width: { ideal: 2560 },
+            height: { ideal: 1440 },
           },
         });
         streamRef.current = stream;
@@ -515,7 +517,7 @@ export function ScanCameraSession({
             adjust: shot.adjust,
             rotation,
             maxEdge: SCAN_PAGE_EDGE,
-            output: { format: "jpeg", quality: 0.92 },
+            output: { format: "jpeg", quality: 0.96 },
           });
           const page = await applyPageMarks(rendered.blob, shot.marks);
           updateShot(id, {
@@ -551,7 +553,7 @@ export function ScanCameraSession({
         url: URL.createObjectURL(file),
         width,
         height,
-        quad: insetQuad(0.05),
+        quad: insetQuad(0),
         checked: false,
         detected: false,
         note: null,
@@ -604,21 +606,19 @@ export function ScanCameraSession({
     if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
     flashTimerRef.current = window.setTimeout(() => setFlash(false), 200);
 
-    canvas.toBlob(
-      (blob) => {
-        if (!blob) {
-          setNotice("The photo could not be saved from the camera. Please try again.");
-          return;
-        }
-        setNotice(null);
-        const file = new File([blob], `capture-${Date.now()}.jpg`, { type: "image/jpeg" });
-        const shot = addShot(file, "jpeg", modeRef.current !== "single", canvas.width, canvas.height);
-        // Single mode reviews the photo straight away, like CamScanner.
-        if (shot && modeRef.current === "single") setEditingId(shot.id);
-      },
-      "image/jpeg",
-      0.93,
-    );
+    // Capture losslessly: the page is warped, enhanced and only compressed once
+    // when it is saved. A JPEG capture here would soften text twice.
+    canvas.toBlob((blob) => {
+      if (!blob) {
+        setNotice("The photo could not be saved from the camera. Please try again.");
+        return;
+      }
+      setNotice(null);
+      const file = new File([blob], `capture-${Date.now()}.png`, { type: "image/png" });
+      const shot = addShot(file, "png", modeRef.current !== "single", canvas.width, canvas.height);
+      // Single mode reviews the photo straight away, like CamScanner.
+      if (shot && modeRef.current === "single") setEditingId(shot.id);
+    }, "image/png");
   }, [addShot]);
 
   const captureRef = useRef(capture);
@@ -653,7 +653,7 @@ export function ScanCameraSession({
           adjust: value.adjust,
           rotation,
           maxEdge: SCAN_PAGE_EDGE,
-          output: { format: "jpeg", quality: 0.92 },
+          output: { format: "jpeg", quality: 0.96 },
         });
         const blob = await applyPageMarks(rendered.blob, value.marks);
         const url = URL.createObjectURL(blob);
@@ -769,7 +769,7 @@ export function ScanCameraSession({
           // next real detection never counted as "still" and Auto could sit
           // on "Hold steady" forever on a phone that misses the odd frame.
           const heldStill =
-            quadArea(found.quad) >= 0.08 &&
+            quadArea(found.quad) >= Math.min(0.08, SCAN_MIN_QUAD_AREA[target]) &&
             quadsClose(previousQuadRef.current ?? found.quad, found.quad, STABLE_TOLERANCE);
           stableRef.current = heldStill ? Math.min(5, stableRef.current + 1) : 1;
           previousQuadRef.current = found.quad;

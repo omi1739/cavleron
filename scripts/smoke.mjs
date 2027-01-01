@@ -1617,11 +1617,11 @@ await step("Detects a page, corrects perspective, enhances it and exports a 1-pa
   const previewBox = await preview.boundingBox();
   assert(previewBox && previewBox.width > 80 && previewBox.height > 80, "corrected preview is empty");
   // OpenCV detection on this clean photo should find the page, not fall back.
-  await page.getByText("The page outline was found automatically").waitFor({ timeout: 30000 });
-  // Four draggable corner handles are offered for manual correction.
+  await page.getByText("The page was found and straightened automatically").waitFor({ timeout: 30000 });
+  // The page is straightened automatically — no manual four-corner dragging.
   assert(
-    (await page.getByRole("button", { name: /^(Top|Bottom)-(left|right) corner/i }).count()) === 4,
-    "expected four corner handles",
+    (await page.getByRole("button", { name: /^(Top|Bottom)-(left|right) corner/i }).count()) === 0,
+    "manual corner handles should no longer be offered",
   );
 
   await page.getByRole("button", { name: "Add page to document" }).click();

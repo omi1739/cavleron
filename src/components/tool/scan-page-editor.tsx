@@ -7,7 +7,6 @@ import { cx } from "@/lib/cx";
 import { downloadText } from "@/lib/download";
 import { getErrorMessage } from "@/lib/errors";
 import { IMAGE_LABEL, type ImageKind } from "@/lib/files";
-import { useObjectUrl } from "@/lib/hooks/use-object-url";
 import {
   createOcrWorker,
   isOcrCancelled,
@@ -26,15 +25,13 @@ import {
 } from "@/lib/scanner/marks";
 import { detectDocumentQuad, renderScanPage } from "@/lib/scanner/client";
 import type { ScanAdjustments, ScanFilter } from "@/lib/scanner/enhance";
-import { insetQuad, isUsableQuad, suggestRotation, type Quad } from "@/lib/scanner/math";
+import { insetQuad, suggestRotation, type Quad } from "@/lib/scanner/math";
 import {
   SCAN_FILTER_OPTIONS,
-  SCAN_MIN_QUAD_AREA,
   SCAN_PAGE_EDGE,
   SCAN_PREVIEW_EDGE,
   type ScanTarget,
 } from "@/lib/scanner/types";
-import { QuadEditor } from "./quad-editor";
 
 /** Everything the camera session needs back after the user finishes editing a shot. */
 export interface ScanEditorValue {
@@ -112,9 +109,9 @@ const BUTTON_BASE =
   "inline-flex select-none items-center justify-center gap-2 rounded-full px-4 text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 disabled:pointer-events-none disabled:opacity-55";
 
 /**
- * Full-screen crop and filter step for one captured photo — the CamScanner
- * "adjust the page" screen. The photo keeps its full resolution; only the
- * preview shown here is downscaled for speed.
+ * Full-screen review and filter step for one captured photo — the CamScanner
+ * "adjust the page" screen. The page is straightened automatically; the photo
+ * keeps its full resolution and only the preview is downscaled for speed.
  */
 export function ScanPageEditor({
   file,
@@ -131,8 +128,6 @@ export function ScanPageEditor({
   onRetake,
   onClose,
 }: ScanPageEditorProps) {
-  const photoUrl = useObjectUrl(file);
-
   const [quad, setQuad] = useState<Quad>(initial.quad);
   const [filter, setFilter] = useState<ScanFilter>(initial.filter);
   const [adjust, setAdjust] = useState<ScanAdjustments>(initial.adjust);
@@ -191,8 +186,12 @@ export function ScanPageEditor({
         setNote(found.warning ?? null);
       } catch (err) {
         if (alive && !isCancelled(err)) {
+          // Keep the whole photo so the page can still be saved.
+          setQuad(insetQuad(0));
+          setDetected(false);
+          setNote(null);
           setError(
-            getErrorMessage(err, "The page outline could not be detected. Drag the four corners onto your page instead."),
+            getErrorMessage(err, "Automatic page detection could not finish, so the whole photo will be used."),
           );
         }
       } finally {
@@ -222,7 +221,7 @@ export function ScanPageEditor({
             adjust,
             rotation,
             maxEdge: SCAN_PREVIEW_EDGE,
-            output: { format: "jpeg", quality: 0.8 },
+            output: { format: "jpeg", quality: 0.9 },
           });
           const marked = await applyPageMarks(page.blob, {
             watermark: normalizeWatermark(watermark),
@@ -289,7 +288,7 @@ export function ScanPageEditor({
         adjust,
         rotation,
         maxEdge: longestSide > 3200 ? 3200 : null,
-        output: { format: "jpeg", quality: 0.95 },
+        output: { format: "jpeg", quality: 0.96 },
       });
       if (!alive()) return;
 
@@ -438,7 +437,6 @@ export function ScanPageEditor({
     window.addEventListener("pointercancel", onEnd);
   };
 
-  const usable = isUsableQuad(quad, SCAN_MIN_QUAD_AREA[target]);
   const filterOption = SCAN_FILTER_OPTIONS.find((option) => option.id === filter);
 
   return (
@@ -463,8 +461,8 @@ export function ScanPageEditor({
             {detecting
               ? "Finding the page edges…"
               : detected
-                ? "Edges found — drag a corner if it is slightly off"
-                : "Drag the four corners onto your page"}
+                ? "Page edges found — straightened automatically"
+                : "Straightened automatically"}
           </p>
         </div>
         <span className="shrink-0 rounded-full border border-white/15 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-white/60">
@@ -497,81 +495,6 @@ export function ScanPageEditor({
               />
             </div>
           </div>
-        )}
-
-        <QuadEditor quad={quad} tone="dark" disabled={detecting || saving} onChange={setQuad}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={photoUrl ?? undefined}
-            alt="Your photo with the page outline drawn on it"
-            className="block h-auto max-h-[46vh] w-auto max-w-full"
-          />
-        </QuadEditor>
-
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            disabled={detecting || saving}
-            onClick={() => {
-              setDetecting(true);
-              setDetectProgress(0);
-              setError(null);
-              void (async () => {
-                try {
-                  const found = await detectDocumentQuad(file, kind, target, (value, label) => {
-                    setDetectProgress(value);
-                    if (label) setDetectLabel(label);
-                  });
-                  setQuad(found.quad);
-                  setDetected(found.detected);
-                  setNote(found.warning ?? null);
-                } catch (err) {
-                  if (!isCancelled(err)) {
-                    setError(getErrorMessage(err, "The page outline could not be detected. Drag the corners by hand."));
-                  }
-                } finally {
-                  setDetecting(false);
-                  setDetectLabel(undefined);
-                }
-              })();
-            }}
-            className={cx(
-              BUTTON_BASE,
-              "border border-white/20 bg-white/5 px-3.5 py-2 text-xs text-white/85 hover:bg-white/10 disabled:opacity-50",
-            )}
-          >
-            <Icon name="scan" className="h-3.5 w-3.5" />
-            Detect edges again
-          </button>
-          <button
-            type="button"
-            disabled={detecting || saving}
-            onClick={() => setQuad(insetQuad(0.05))}
-            className={cx(
-              BUTTON_BASE,
-              "border border-white/20 bg-white/5 px-3.5 py-2 text-xs text-white/85 hover:bg-white/10 disabled:opacity-50",
-            )}
-          >
-            Reset corners
-          </button>
-          <button
-            type="button"
-            disabled={detecting || saving}
-            onClick={() =>
-              setQuad({ topLeft: { x: 0, y: 0 }, topRight: { x: 1, y: 0 }, bottomRight: { x: 1, y: 1 }, bottomLeft: { x: 0, y: 1 } })
-            }
-            className={cx(
-              BUTTON_BASE,
-              "border border-white/20 bg-white/5 px-3.5 py-2 text-xs text-white/85 hover:bg-white/10 disabled:opacity-50",
-            )}
-          >
-            Whole photo
-          </button>
-        </div>
-        {!usable && (
-          <p className="text-xs font-medium text-[#ff9d94]" role="alert">
-            These corners cross over or are too close together — drag them to the corners of your page.
-          </p>
         )}
 
         {/* Filter */}
@@ -929,7 +852,7 @@ export function ScanPageEditor({
                 marks: { watermark: normalizeWatermark(watermark), signature },
               })
             }
-            disabled={saving || detecting || !usable}
+            disabled={saving || detecting}
             className={cx(BUTTON_BASE, "flex-1 bg-[#1f9d78] px-5 py-2.5 text-white hover:bg-[#178566]")}
           >
             {saving && <Spinner className="h-4 w-4" />}

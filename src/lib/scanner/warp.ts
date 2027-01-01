@@ -120,7 +120,23 @@ export function warpToRect(
     height = Math.max(1, Math.round(height * scale));
   }
 
-  const matrix = rectToSourceHomography(corners, width, height);
+  // When the page is rendered smaller than it appears in the photo (an export
+  // cap, or the editor's fast preview), pre-shrink the photo with an averaging
+  // filter first. Point-sampling a 12 MP photo down to 900 px aliases text into
+  // shimmer; averaging keeps letters clean and edges smooth.
+  const shrink = Math.min(1, width / natural.width, height / natural.height);
+  let sampledSource = source;
+  let sampledCorners = corners;
+  if (shrink < 0.85) {
+    const scaledWidth = Math.max(1, Math.round(source.width * shrink));
+    const scaledHeight = Math.max(1, Math.round(source.height * shrink));
+    sampledSource = resizeImage(source, scaledWidth, scaledHeight);
+    const scaleX = sampledSource.width / source.width;
+    const scaleY = sampledSource.height / source.height;
+    sampledCorners = corners.map((corner) => ({ x: corner.x * scaleX, y: corner.y * scaleY }));
+  }
+
+  const matrix = rectToSourceHomography(sampledCorners, width, height);
   if (!matrix) return createImage(width, height, fill);
 
   const out = createImage(width, height, fill);
@@ -134,14 +150,36 @@ export function warpToRect(
       if (!Number.isFinite(denominator) || Math.abs(denominator) < 1e-9) continue;
       const sx = (matrix[0] * u + matrix[1] * v + matrix[2]) / denominator - 0.5;
       const sy = (matrix[3] * u + matrix[4] * v + matrix[5]) / denominator - 0.5;
-      sampleBilinear(source, sx, sy, fill, data, (y * width + x) * 4);
+      sampleBilinear(sampledSource, sx, sy, fill, data, (y * width + x) * 4);
     }
   }
 
   return out;
 }
 
-/** Bilinear resize (used for previews, detection sizes and output caps). */
+function axisWeights(sourceLength: number, targetLength: number): Array<Array<[number, number]>> {
+  const scale = sourceLength / targetLength;
+  const weights: Array<Array<[number, number]>> = [];
+  for (let target = 0; target < targetLength; target += 1) {
+    const start = target * scale;
+    const end = (target + 1) * scale;
+    const entries: Array<[number, number]> = [];
+    const first = Math.floor(start);
+    const last = Math.min(sourceLength - 1, Math.ceil(end) - 1);
+    for (let index = first; index <= last; index += 1) {
+      const overlap = Math.min(end, index + 1) - Math.max(start, index);
+      if (overlap > 0) entries.push([index, overlap / scale]);
+    }
+    weights.push(entries);
+  }
+  return weights;
+}
+
+/**
+ * Resize an image. Downscaling averages every source pixel that overlaps each
+ * destination pixel (area / box filter) so details do not alias; upscaling
+ * interpolates bilinearly.
+ */
 export function resizeImage(source: RgbaImage, width: number, height: number): RgbaImage {
   const targetWidth = Math.max(1, Math.round(width));
   const targetHeight = Math.max(1, Math.round(height));
@@ -151,6 +189,44 @@ export function resizeImage(source: RgbaImage, width: number, height: number): R
   const scaleX = source.width / targetWidth;
   const scaleY = source.height / targetHeight;
   const fill: Rgb = [255, 255, 255];
+
+  if (targetWidth <= source.width && targetHeight <= source.height) {
+    const xWeights = axisWeights(source.width, targetWidth);
+    const yWeights = axisWeights(source.height, targetHeight);
+    const { data: src } = source;
+    const { data: dst } = out;
+    for (let y = 0; y < targetHeight; y += 1) {
+      const rows = yWeights[y];
+      for (let x = 0; x < targetWidth; x += 1) {
+        const columns = xWeights[x];
+        let red = 0;
+        let green = 0;
+        let blue = 0;
+        let alpha = 0;
+        let total = 0;
+        for (const [sourceY, weightY] of rows) {
+          const rowOffset = sourceY * source.width;
+          for (const [sourceX, weightX] of columns) {
+            const weight = weightX * weightY;
+            const index = (rowOffset + sourceX) * 4;
+            red += src[index] * weight;
+            green += src[index + 1] * weight;
+            blue += src[index + 2] * weight;
+            alpha += src[index + 3] * weight;
+            total += weight;
+          }
+        }
+        const index = (y * targetWidth + x) * 4;
+        if (total > 0) {
+          dst[index] = red / total;
+          dst[index + 1] = green / total;
+          dst[index + 2] = blue / total;
+          dst[index + 3] = alpha / total;
+        }
+      }
+    }
+    return out;
+  }
 
   for (let y = 0; y < targetHeight; y += 1) {
     const sy = (y + 0.5) * scaleY - 0.5;
