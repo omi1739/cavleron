@@ -180,6 +180,65 @@ function assert(condition, message) {
   if (!condition) throw new Error(message);
 }
 
+/**
+ * Checks that a full-screen overlay is really pinned to the viewport: portaled
+ * straight into document.body, no lingering transform (which can trap fixed
+ * children), and covering the entire viewport edge to edge.
+ */
+async function expectFullscreen(target, selector, label) {
+  const box = await target.evaluate((sel) => {
+    const node = document.querySelector(sel);
+    if (!node) return null;
+    const rect = node.getBoundingClientRect();
+    const style = getComputedStyle(node);
+    return {
+      parentIsBody: node.parentElement === document.body,
+      position: style.position,
+      transform: style.transform,
+      left: rect.left,
+      top: rect.top,
+      width: rect.width,
+      height: rect.height,
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight,
+    };
+  }, selector);
+  assert(box, `${label}: not found`);
+  assert(box.parentIsBody, `${label}: should be portaled into document.body`);
+  assert(box.position === "fixed", `${label}: expected position fixed, got ${box.position}`);
+  assert(box.transform === "none", `${label}: expected no transform, got ${box.transform}`);
+  assert(box.left <= 0.5 && box.top <= 0.5, `${label}: should start at the viewport origin`);
+  assert(
+    Math.abs(box.width - box.viewportWidth) <= 1 && Math.abs(box.height - box.viewportHeight) <= 1,
+    `${label}: should cover the whole viewport (${box.width}x${box.height} vs ${box.viewportWidth}x${box.viewportHeight})`,
+  );
+}
+
+/** The video element itself should also fill the viewport behind the controls. */
+async function expectVideoFullscreen(target, selector, label) {
+  const box = await target.evaluate((sel) => {
+    const node = document.querySelector(sel);
+    if (!node) return null;
+    const rect = node.getBoundingClientRect();
+    return {
+      left: rect.left,
+      top: rect.top,
+      width: rect.width,
+      height: rect.height,
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight,
+    };
+  }, selector);
+  assert(box, `${label}: video not found`);
+  assert(
+    box.left <= 0.5 &&
+      box.top <= 0.5 &&
+      Math.abs(box.width - box.viewportWidth) <= 1 &&
+      Math.abs(box.height - box.viewportHeight) <= 1,
+    `${label}: video should fill the viewport (${box.width}x${box.height} vs ${box.viewportWidth}x${box.viewportHeight})`,
+  );
+}
+
 let failed = 0;
 async function step(name, fn) {
   const started = Date.now();
@@ -287,10 +346,12 @@ await step("Opens the full-screen viewfinder with a live camera", async () => {
   await page.goto(`${BASE}/image-to-pdf/?scan-debug`, { waitUntil: "load" });
   await page.getByRole("button", { name: "Scan with camera" }).first().click();
   await dialog().waitFor({ timeout: 15000 });
+  await expectFullscreen(page, '[role="dialog"][aria-label="Scan with the camera"]', "camera");
   await waitFor(() => {
     const video = document.querySelector('[role="dialog"] video');
     return Boolean(video && video.videoWidth > 0 && video.videoHeight > 0);
   }, { timeout: 20000, message: "a live video frame" });
+  await expectVideoFullscreen(page, '[role="dialog"][aria-label="Scan with the camera"] video', "camera");
   const overflow = await page.evaluate(() => document.body.style.overflow);
   assert(overflow === "hidden", `body scroll should be locked, got "${overflow}"`);
   const modes = await page.getByRole("group", { name: "Capture mode" }).getByRole("button").allTextContents();
@@ -339,6 +400,7 @@ await step("Single mode crops, reads the text, marks the page and saves it", asy
   const before = await shotCount();
   await shutter().click();
   await editor().waitFor({ timeout: 15000 });
+  await expectFullscreen(page, '[role="dialog"][aria-label="Adjust the page you just scanned"]', "page editor");
   await waitFor(
     () => {
       const button = [...document.querySelectorAll('[role="dialog"] button')].find(
@@ -471,6 +533,48 @@ await step("Document scanner uses the same full-screen camera", async () => {
     assert(docErrors.length === 0, `document scanner camera errors:\n          ${docErrors.join("\n          ")}`);
   } finally {
     await docPage.close();
+  }
+});
+
+await step("ID card scanner opens a full-screen camera and hands the photo back", async () => {
+  const cardPage = await context.newPage();
+  const cardErrors = [];
+  cardPage.on("pageerror", (error) => cardErrors.push(`pageerror: ${error.message}`));
+  cardPage.on("console", (message) => {
+    if (message.type() === "error") cardErrors.push(`console.error: ${message.text()}`);
+  });
+  try {
+    await cardPage.goto(`${BASE}/id-card-scanner/`, { waitUntil: "load" });
+    await cardPage.getByRole("button", { name: "Use the camera" }).first().click();
+    const camera = cardPage.getByRole("dialog", { name: "Camera capture" });
+    await camera.waitFor({ timeout: 15000 });
+    await expectFullscreen(cardPage, '[role="dialog"][aria-label="Camera capture"]', "ID card camera");
+    const locked = await cardPage.evaluate(() => document.body.style.overflow);
+    assert(locked === "hidden", `ID card camera should lock body scroll, got "${locked}"`);
+
+    await camera.getByRole("button", { name: "Start camera" }).click();
+    await cardPage.waitForFunction(
+      () => {
+        const video = document.querySelector('[role="dialog"][aria-label="Camera capture"] video');
+        return Boolean(video && video.videoWidth > 0 && video.videoHeight > 0);
+      },
+      null,
+      { timeout: 20000 },
+    );
+    await expectVideoFullscreen(
+      cardPage,
+      '[role="dialog"][aria-label="Camera capture"] video',
+      "ID card camera",
+    );
+
+    await camera.getByRole("button", { name: "Capture front" }).click();
+    await camera.waitFor({ state: "hidden", timeout: 15000 });
+    await cardPage.locator('img[alt="Corrected front of the card"]').waitFor({ timeout: 90000 });
+    const released = await cardPage.evaluate(() => document.body.style.overflow);
+    assert(released !== "hidden", "body scroll should be released after the ID card camera closes");
+    assert(cardErrors.length === 0, `ID card camera errors:\n          ${cardErrors.join("\n          ")}`);
+  } finally {
+    await cardPage.close();
   }
 });
 

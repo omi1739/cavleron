@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { createPortal } from "react-dom";
 import { Spinner } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { cx } from "@/lib/cx";
@@ -133,6 +134,11 @@ export function ScanPageEditor({
   const [adjust, setAdjust] = useState<ScanAdjustments>(initial.adjust);
   const [detected, setDetected] = useState(initial.detected);
   const [note, setNote] = useState<string | null>(initial.note);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const [detecting, setDetecting] = useState(detectOnMount);
   const [detectProgress, setDetectProgress] = useState(0);
@@ -439,14 +445,23 @@ export function ScanPageEditor({
 
   const filterOption = SCAN_FILTER_OPTIONS.find((option) => option.id === filter);
 
-  return (
+  if (!mounted) return null;
+
+  return createPortal(
     <div
-      className="fixed inset-0 z-[70] animate-fade-up flex flex-col bg-[#0d1418] text-white"
+      className="fixed inset-0 z-[70] flex h-[100dvh] w-full flex-col overflow-hidden bg-[#0d1418] text-white"
       role="dialog"
       aria-modal="true"
       aria-label="Adjust the page you just scanned"
     >
-      <header className="flex items-center justify-between gap-3 border-b border-white/10 px-3 py-2.5 sm:px-5">
+      <header
+        className="flex items-center justify-between gap-3 border-b border-white/10 px-3 py-2.5 sm:px-5"
+        style={{
+          paddingTop: "calc(env(safe-area-inset-top, 0px) + 0.625rem)",
+          paddingLeft: "max(0.75rem, env(safe-area-inset-left, 0px))",
+          paddingRight: "max(0.75rem, env(safe-area-inset-right, 0px))",
+        }}
+      >
         <button
           type="button"
           onClick={onClose}
@@ -826,7 +841,14 @@ export function ScanPageEditor({
         </details>
       </div>
 
-      <footer className="border-t border-white/10 px-3 py-3 sm:px-5">
+      <footer
+        className="border-t border-white/10 px-3 py-3 sm:px-5"
+        style={{
+          paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 0.75rem)",
+          paddingLeft: "max(0.75rem, env(safe-area-inset-left, 0px))",
+          paddingRight: "max(0.75rem, env(safe-area-inset-right, 0px))",
+        }}
+      >
         <div className="mx-auto flex max-w-3xl items-center gap-2.5">
           <button
             type="button"
@@ -864,12 +886,19 @@ export function ScanPageEditor({
       {/* Recognized text — opens over the crop screen, CamScanner-style */}
       {ocrOpen && (
         <div
-          className="fixed inset-0 z-[80] animate-fade-up flex flex-col bg-[#0d1418] text-white"
+          className="fixed inset-0 z-[80] flex h-[100dvh] w-full flex-col overflow-hidden bg-[#0d1418] text-white"
           role="dialog"
           aria-modal="true"
           aria-label="Recognized text"
         >
-          <header className="flex items-center justify-between gap-3 border-b border-white/10 px-3 py-2.5 sm:px-5">
+          <header
+            className="flex items-center justify-between gap-3 border-b border-white/10 px-3 py-2.5 sm:px-5"
+            style={{
+              paddingTop: "calc(env(safe-area-inset-top, 0px) + 0.625rem)",
+              paddingLeft: "max(0.75rem, env(safe-area-inset-left, 0px))",
+              paddingRight: "max(0.75rem, env(safe-area-inset-right, 0px))",
+            }}
+          >
             <button
               type="button"
               onClick={closeOcr}
@@ -948,7 +977,14 @@ export function ScanPageEditor({
             )}
           </div>
 
-          <footer className="border-t border-white/10 px-3 py-3 sm:px-5">
+          <footer
+            className="border-t border-white/10 px-3 py-3 sm:px-5"
+            style={{
+              paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 0.75rem)",
+              paddingLeft: "max(0.75rem, env(safe-area-inset-left, 0px))",
+              paddingRight: "max(0.75rem, env(safe-area-inset-right, 0px))",
+            }}
+          >
             <div className="mx-auto flex max-w-3xl flex-wrap items-center gap-2">
               <button
                 type="button"
@@ -986,6 +1022,7 @@ export function ScanPageEditor({
           </footer>
         </div>
       )}
-    </div>
+    </div>,
+    document.body,
   );
 }

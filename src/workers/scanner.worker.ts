@@ -169,22 +169,6 @@ const TARGET_ASPECT: Record<ScanTarget, number> = {
   card: 1.586, // ID card
 };
 
-/** Minimum page share accepted by the last-resort passes. */
-const RELAXED_MIN_AREA: Record<ScanTarget, number> = {
-  document: 0.035,
-  book: 0.035,
-  receipt: 0.03,
-  card: 0.015,
-};
-
-/** A candidate at least this big is trustworthy enough to stop searching. */
-const CONFIDENT_AREA: Record<ScanTarget, number> = {
-  document: 0.28,
-  book: 0.28,
-  receipt: 0.1,
-  card: 0.035,
-};
-
 /** How much a quad looks like the page we are after: size × shape × centrality. */
 function scoreQuad(quad: Quad, share: number, width: number, height: number, target: ScanTarget): number {
   const size = outputSizeForQuad(quadToPixels(quad, width, height));
@@ -213,6 +197,36 @@ interface DetectContext {
   claheBlur: CvMat;
   /** Histogram-equalised luminance — keeps a page against a similar-tone desk. */
   equalizedBlur: CvMat;
+  /** Otsu split of `blurred`, used to measure how paper-like a candidate is. */
+  otsuThreshold: number;
+}
+
+/** Otsu's threshold for an 8-bit grayscale buffer. */
+function computeOtsu(gray: Uint8Array): number {
+  const histogram = new Uint32Array(256);
+  for (let index = 0; index < gray.length; index += 1) histogram[gray[index]] += 1;
+  const total = gray.length;
+  let sumAll = 0;
+  for (let value = 0; value < 256; value += 1) sumAll += value * histogram[value];
+  let sumBackground = 0;
+  let weightBackground = 0;
+  let threshold = 128;
+  let bestVariance = -1;
+  for (let value = 0; value < 256; value += 1) {
+    weightBackground += histogram[value];
+    if (weightBackground === 0) continue;
+    const weightForeground = total - weightBackground;
+    if (weightForeground === 0) break;
+    sumBackground += value * histogram[value];
+    const meanBackground = sumBackground / weightBackground;
+    const meanForeground = (sumAll - sumBackground) / weightForeground;
+    const between = weightBackground * weightForeground * (meanBackground - meanForeground) ** 2;
+    if (between > bestVariance) {
+      bestVariance = between;
+      threshold = value;
+    }
+  }
+  return threshold;
 }
 
 function createDetectContext(cv: OpenCv, image: RgbaImage): DetectContext {
@@ -241,6 +255,7 @@ function createDetectContext(cv: OpenCv, image: RgbaImage): DetectContext {
       blurred,
       claheBlur,
       equalizedBlur,
+      otsuThreshold: computeOtsu(blurred.data),
     };
   } catch (error) {
     blurred.delete();
@@ -269,21 +284,130 @@ function oddKernel(value: number, minimum: number, limit: number): number {
 }
 
 /**
- * True when the quad is just the photo frame itself (all four corners sit on
- * the image corners). Edge detection on a textured or grainy desk often
- * produces one giant loop around the whole photo; rejecting it lets a later
- * pass find the actual sheet instead. If the page truly fills the frame, the
- * whole-photo fallback gives exactly the same result.
+ * True when the quad is just the photo frame itself: at least three corners sit
+ * right on the image border and the box covers half the photo. Edge detection
+ * on a textured or grainy desk often produces one giant loop around the whole
+ * photo; rejecting that lets a pass find the actual sheet instead. A page shot
+ * close up (corners a few percent inside the frame) is left alone, and if the
+ * page truly fills the frame the whole-photo fallback gives the same result.
  */
 function isFrameQuad(quad: Quad): boolean {
-  const near = (point: Point, x: number, y: number) =>
-    Math.abs(point.x - x) <= 0.06 && Math.abs(point.y - y) <= 0.06;
-  return (
-    near(quad.topLeft, 0, 0) &&
-    near(quad.topRight, 1, 0) &&
-    near(quad.bottomRight, 1, 1) &&
-    near(quad.bottomLeft, 0, 1)
-  );
+  const borderHits = quadPoints(quad).filter(
+    (point) => Math.min(point.x, 1 - point.x, point.y, 1 - point.y) < 0.018,
+  ).length;
+  return borderHits >= 3 && quadArea(quad) > 0.5;
+}
+
+/** Interior angles of a quad in degrees, measured in normalised image space. */
+function interiorAngles(quad: Quad): number[] {
+  const points = quadPoints(quad);
+  const angles: number[] = [];
+  for (let index = 0; index < 4; index += 1) {
+    const previous = points[(index + 3) % 4];
+    const current = points[index];
+    const next = points[(index + 1) % 4];
+    const ax = previous.x - current.x;
+    const ay = previous.y - current.y;
+    const bx = next.x - current.x;
+    const by = next.y - current.y;
+    const magnitude = Math.hypot(ax, ay) * Math.hypot(bx, by);
+    const cosine = Math.max(-1, Math.min(1, (ax * bx + ay * by) / Math.max(1e-9, magnitude)));
+    angles.push((Math.acos(cosine) * 180) / Math.PI);
+  }
+  return angles;
+}
+
+/** Bilinear luminance sample; `null` when outside the image. */
+function sampleGray(gray: Uint8Array, width: number, height: number, x: number, y: number): number | null {
+  if (x < 0 || y < 0 || x > width - 1 || y > height - 1) return null;
+  const x0 = Math.floor(x);
+  const y0 = Math.floor(y);
+  const x1 = Math.min(width - 1, x0 + 1);
+  const y1 = Math.min(height - 1, y0 + 1);
+  const fx = x - x0;
+  const fy = y - y0;
+  const top = gray[y0 * width + x0] * (1 - fx) + gray[y0 * width + x1] * fx;
+  const bottom = gray[y1 * width + x0] * (1 - fx) + gray[y1 * width + x1] * fx;
+  return top * (1 - fy) + bottom * fy;
+}
+
+interface CandidateEvidence {
+  /** Mean absolute brightness step across the four sides. */
+  contrast: number;
+  /** Positive when the inside of the quad is brighter than the outside. */
+  signed: number;
+  /** Share of the interior brighter than the Otsu split (paper-like fill). */
+  fill: number;
+}
+
+/**
+ * How real a detected outline looks in the actual pixels: a page is bright
+ * inside, darker just outside, and has a clear step across each edge. Noise on
+ * a grainy phone frame, a thumb or a desk seam can still form a four-point
+ * polygon — this check drops those without relying on thresholds alone.
+ */
+function candidateEvidence(
+  quad: Quad,
+  width: number,
+  height: number,
+  gray: Uint8Array,
+  otsuThreshold: number,
+): CandidateEvidence {
+  const points = quadPoints(quad).map((point) => ({ x: point.x * width, y: point.y * height }));
+  const offset = Math.max(2, Math.round(Math.min(width, height) * 0.008));
+  let contrast = 0;
+  let signed = 0;
+  let edgeSamples = 0;
+  for (let index = 0; index < 4; index += 1) {
+    const start = points[index];
+    const end = points[(index + 1) % 4];
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const length = Math.hypot(dx, dy) || 1;
+    // For a clockwise outline (y down) the left-hand normal points inside.
+    const nx = -dy / length;
+    const ny = dx / length;
+    for (let step = 1; step <= 11; step += 1) {
+      const t = step / 12;
+      const baseX = start.x + dx * t;
+      const baseY = start.y + dy * t;
+      const inside = sampleGray(gray, width, height, baseX + nx * offset, baseY + ny * offset);
+      const outside = sampleGray(gray, width, height, baseX - nx * offset, baseY - ny * offset);
+      if (inside === null || outside === null) continue;
+      contrast += Math.abs(inside - outside);
+      signed += inside - outside;
+      edgeSamples += 1;
+    }
+  }
+  contrast = edgeSamples ? contrast / edgeSamples : 0;
+  signed = edgeSamples ? signed / edgeSamples : 0;
+
+  let filled = 0;
+  let fillSamples = 0;
+  for (let u = 0.08; u <= 0.921; u += 0.105) {
+    for (let v = 0.08; v <= 0.921; v += 0.105) {
+      const topX = points[0].x * (1 - u) + points[1].x * u;
+      const topY = points[0].y * (1 - u) + points[1].y * u;
+      const bottomX = points[3].x * (1 - u) + points[2].x * u;
+      const bottomY = points[3].y * (1 - u) + points[2].y * u;
+      const value = sampleGray(
+        gray,
+        width,
+        height,
+        topX * (1 - v) + bottomX * v,
+        topY * (1 - v) + bottomY * v,
+      );
+      if (value === null) continue;
+      if (value > otsuThreshold) filled += 1;
+      fillSamples += 1;
+    }
+  }
+
+  return {
+    contrast,
+    signed,
+    fill: fillSamples ? filled / fillSamples : 0,
+  };
 }
 
 /**
@@ -296,11 +420,13 @@ function isFrameQuad(quad: Quad): boolean {
 function candidateFromContours(
   cv: OpenCv,
   contours: InstanceType<OpenCv["MatVector"]>,
-  context: { width: number; height: number; area: number },
+  context: DetectContext,
   target: ScanTarget,
   minArea: number,
 ): Candidate | null {
-  const tolerances = [0.012, 0.018, 0.026, 0.036, 0.05, 0.07, 0.095, 0.13];
+  const tolerances = [0.008, 0.012, 0.018, 0.026, 0.036, 0.05, 0.07, 0.095];
+  const gray = context.blurred.data;
+  const otsuThreshold = context.otsuThreshold;
   let best: Candidate | null = null;
 
   for (let index = 0; index < contours.size(); index += 1) {
@@ -313,7 +439,7 @@ function candidateFromContours(
       const share = area / context.area;
       // A contour touching the frame edge still describes the visible page, so
       // a nearly full-frame outline is allowed (a page that fills the shot).
-      if (!Number.isFinite(share) || share < minArea * 0.7 || share > 1.0001) continue;
+      if (!Number.isFinite(share) || share < minArea * 0.55 || share > 1.0001) continue;
       const perimeter = cv.arcLength(contour, true);
       if (!Number.isFinite(perimeter) || perimeter <= 0) continue;
 
@@ -321,6 +447,8 @@ function candidateFromContours(
       // Two-argument form — the four-argument overload is not bound in this build.
       cv.convexHull(contour, hull);
       if (hull.rows < 4) continue;
+      const hullShare = cv.contourArea(hull, false) / context.area;
+      if (hullShare < minArea * 0.55) continue;
       const hullPerimeter = Math.max(perimeter, cv.arcLength(hull, true));
       if (!Number.isFinite(hullPerimeter) || hullPerimeter <= 0) continue;
 
@@ -341,14 +469,28 @@ function candidateFromContours(
           );
         }
         const quad = orderQuad(points);
-        if (!quad || !isUsableQuad(quad, minArea * 0.7)) break;
-        if (isFrameQuad(quad)) break;
+        if (!quad) break;
         const quadShare = quadArea(quad);
-        if (quadShare < minArea * 0.7) break;
+        if (!isUsableQuad(quad, minArea * 0.7)) break;
+        // A quad filling the whole frame is the photo border, not a page.
+        if (quadShare > 0.945) break;
         // Reject the hull of a thin, open edge chain that exploded into a giant
         // polygon enclosing mostly empty space.
-        if (quadShare > share * 2.5 + 0.03) break;
-        const score = scoreQuad(quad, quadShare, context.width, context.height, target);
+        if (quadShare < hullShare * 0.84) break;
+        const angles = interiorAngles(quad);
+        if (angles.some((angle) => angle < 24 || angle > 156)) break;
+        if (isFrameQuad(quad)) break;
+
+        const evidence = candidateEvidence(quad, context.width, context.height, gray, otsuThreshold);
+        if (evidence.contrast < 5.5) break;
+
+        const base = scoreQuad(quad, quadShare, context.width, context.height, target);
+        const contrastFactor = 0.15 + 0.85 * Math.min(1, Math.max(0, evidence.contrast) / 45);
+        const fillFactor = 0.78 + 0.22 * evidence.fill;
+        // Pages are brighter than the desk; a dark rectangle on light paper is
+        // usually a printed block or a hole, so rank it well below a real page.
+        const directionFactor = evidence.signed < -10 ? 0.5 : 1;
+        const score = base * contrastFactor * fillFactor * directionFactor;
         if (!best || score > best.score) best = { quad, area: quadShare, score };
         break;
       }
@@ -372,7 +514,10 @@ function contoursCandidate(
   const contours = new cv.MatVector();
   const hierarchy = new cv.Mat();
   try {
-    cv.findContours(binary, contours, hierarchy, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE);
+    // RETR_LIST, not RETR_EXTERNAL: the page outline is often nested inside a
+    // larger background/table contour on a real desk, and the outer-only mode
+    // would skip straight past it.
+    cv.findContours(binary, contours, hierarchy, cv.RETR_LIST, cv.CHAIN_APPROX_SIMPLE);
     return candidateFromContours(cv, contours, context, target, minArea);
   } finally {
     hierarchy.delete();
@@ -380,65 +525,59 @@ function contoursCandidate(
   }
 }
 
-/** Pass 1: union of plain, CLAHE and equalised Canny edges. */
-function detectEdgePass(cv: OpenCv, context: DetectContext, target: ScanTarget, minArea: number): Candidate | null {
+/** Pass 1: Canny edges on one of the preprocessed luminance copies. */
+function detectCannyPass(
+  cv: OpenCv,
+  context: DetectContext,
+  target: ScanTarget,
+  minArea: number,
+  source: CvMat,
+  low: number,
+  high: number,
+): Candidate | null {
   const edges = new cv.Mat();
-  const layer = new cv.Mat();
-  const dilated = new cv.Mat();
-  // Dilate proportionally to the image so the small gaps a faint or shadowed
+  const closed = new cv.Mat();
+  // Close proportionally to the image so the small gaps a faint or shadowed
   // paper edge leaves are bridged at any working resolution.
   const minDim = Math.min(context.width, context.height);
-  const kernelSize = oddKernel(minDim * 0.012, 5, 15);
+  const kernelSize = oddKernel(minDim * 0.006, 3, 9);
   const kernel = cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(kernelSize, kernelSize));
   try {
-    // Thresholds sit low enough to catch the faint edge between shadowed paper
-    // and a mid-tone desk; the dilation and contour scoring drop noisy specks.
-    cv.Canny(context.blurred, edges, 15, 45, 3, false);
-    cv.Canny(context.claheBlur, layer, 20, 60, 3, false);
-    cv.bitwise_or(edges, layer, edges);
-    cv.Canny(context.equalizedBlur, layer, 20, 60, 3, false);
-    cv.bitwise_or(edges, layer, edges);
-    cv.dilate(edges, dilated, kernel);
-    return contoursCandidate(cv, dilated, context, target, minArea);
+    // Thresholds are high enough that sensor grain on a phone frame does not
+    // turn into edge confetti, while the CLAHE/equalised copies still catch
+    // faint paper edges in shadow or on a similar-tone desk.
+    cv.Canny(source, edges, low, high, 3, false);
+    cv.morphologyEx(edges, closed, cv.MORPH_CLOSE, kernel);
+    return contoursCandidate(cv, closed, context, target, minArea);
   } finally {
     kernel.delete();
-    dilated.delete();
-    layer.delete();
+    closed.delete();
     edges.delete();
   }
 }
 
 /**
  * Pass 2: threshold the paper itself. Otsu isolates the bright sheet from a
- * darker desk even when no edge survives; a lower second cut keeps paper that
- * falls into soft shadow. This also handles a page that runs off the frame,
- * because its visible bright region touches the border as a closed shape.
+ * darker desk even when no edge survives. This also handles a page that runs
+ * off the frame, because its visible bright region touches the border as a
+ * closed shape. Works on the plain or CLAHE-normalised luminance.
  */
-function detectPaperPass(cv: OpenCv, context: DetectContext, target: ScanTarget, minArea: number): Candidate | null {
+function detectPaperPass(
+  cv: OpenCv,
+  context: DetectContext,
+  target: ScanTarget,
+  minArea: number,
+  source: CvMat,
+): Candidate | null {
   const mask = new cv.Mat();
   const closed = new cv.Mat();
   const opened = new cv.Mat();
   const minDim = Math.min(context.width, context.height);
-  const closeSize = oddKernel(minDim * 0.025, 5, Math.max(5, minDim - 1));
+  const closeSize = oddKernel(minDim * 0.02, 5, 31);
   const closeKernel = cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(closeSize, closeSize));
   const openKernel = cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(3, 3));
   try {
-    const threshold = cv.threshold(context.blurred, mask, 0, 255, cv.THRESH_BINARY | cv.THRESH_OTSU);
-    cv.morphologyEx(mask, closed, cv.MORPH_CLOSE, closeKernel);
-    cv.morphologyEx(closed, opened, cv.MORPH_OPEN, openKernel);
-    const found = contoursCandidate(cv, opened, context, target, minArea);
-    if (found) return found;
-
-    const lower = Math.max(20, Math.min(threshold * 0.8, threshold - 8));
-    cv.threshold(context.blurred, mask, lower, 255, cv.THRESH_BINARY);
-    cv.morphologyEx(mask, closed, cv.MORPH_CLOSE, closeKernel);
-    cv.morphologyEx(closed, opened, cv.MORPH_OPEN, openKernel);
-    const shadowed = contoursCandidate(cv, opened, context, target, minArea);
-    if (shadowed) return shadowed;
-
-    // CLAHE brings up paper in the dark side of an unevenly lit shot before
-    // Otsu splits it from the background.
-    cv.threshold(context.claheBlur, mask, 0, 255, cv.THRESH_BINARY | cv.THRESH_OTSU);
+    cv.threshold(source, mask, 0, 255, cv.THRESH_BINARY | cv.THRESH_OTSU);
     cv.morphologyEx(mask, closed, cv.MORPH_CLOSE, closeKernel);
     cv.morphologyEx(closed, opened, cv.MORPH_OPEN, openKernel);
     return contoursCandidate(cv, opened, context, target, minArea);
@@ -456,13 +595,18 @@ function detectPaperPass(cv: OpenCv, context: DetectContext, target: ScanTarget,
  * their neighbourhood, catching a white page against a light wood or grey desk
  * where global thresholds see almost no difference.
  */
-function detectLocalBrightPass(cv: OpenCv, context: DetectContext, target: ScanTarget, minArea: number): Candidate | null {
+function detectLocalBrightPass(
+  cv: OpenCv,
+  context: DetectContext,
+  target: ScanTarget,
+  minArea: number,
+): Candidate | null {
   const mask = new cv.Mat();
   const closed = new cv.Mat();
   const opened = new cv.Mat();
   const minDim = Math.min(context.width, context.height);
   const blockSize = oddKernel(minDim * 0.4, 25, Math.max(25, minDim - 1));
-  const closeSize = oddKernel(minDim * 0.02, 5, Math.max(5, minDim - 1));
+  const closeSize = oddKernel(minDim * 0.02, 5, 31);
   const closeKernel = cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(closeSize, closeSize));
   const openKernel = cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(3, 3));
   try {
@@ -527,36 +671,24 @@ async function handleDetect(id: number, payload: DetectPayload): Promise<DetectR
     context = createDetectContext(cv, source);
     const target = payload.target;
     const minArea = SCAN_MIN_QUAD_AREA[target];
-    const relaxedArea = Math.min(minArea, RELAXED_MIN_AREA[target]);
-    const confidentArea = CONFIDENT_AREA[target];
+
+    // Every pass looks at a different cue: plain, CLAHE and equalised Canny
+    // edges, global Otsu on plain and CLAHE luminance, and a local-brightness
+    // mask. All of them are compared against the real pixels before picking
+    // one, so a single noisy pass can never lock in a wrong crop.
+    const candidates: Array<Candidate | null> = [
+      detectCannyPass(cv, context, target, minArea, context.blurred, 50, 150),
+      detectCannyPass(cv, context, target, minArea, context.claheBlur, 40, 120),
+      detectCannyPass(cv, context, target, minArea, context.equalizedBlur, 40, 120),
+      detectPaperPass(cv, context, target, minArea, context.blurred),
+      detectPaperPass(cv, context, target, minArea, context.claheBlur),
+      detectLocalBrightPass(cv, context, target, minArea),
+    ];
     let best: Candidate | null = null;
-    const consider = (candidate: Candidate | null) => {
+    for (const candidate of candidates) {
       if (candidate && (!best || candidate.score > best.score)) best = candidate;
-    };
-    const bestOf = (): Candidate | null => best;
-    const confident = () => {
-      const current = bestOf();
-      return Boolean(current && current.area >= confidentArea);
-    };
-
-    // Edges and the bright-paper mask complement each other: edges win on a
-    // similar-tone or shadowed desk, the paper mask wins when desk clutter
-    // produces a noisy frame-wide edge loop. Compare both before stopping so
-    // one noisy pass can never lock in a wrong crop.
-    consider(detectEdgePass(cv, context, target, minArea));
-    consider(detectPaperPass(cv, context, target, minArea));
-    if (confident()) return toDetectResult(bestOf()!);
-    const solid = bestOf();
-    if (solid && solid.area >= minArea) return toDetectResult(solid);
-
-    // Keep looking with a smaller minimum: a page far from the camera, or one
-    // mostly outside the frame, is still better than no crop at all.
-    consider(detectEdgePass(cv, context, target, relaxedArea));
-    consider(detectPaperPass(cv, context, target, relaxedArea));
-    consider(detectLocalBrightPass(cv, context, target, relaxedArea));
-
-    const finalBest = bestOf();
-    if (finalBest) return toDetectResult(finalBest);
+    }
+    if (best) return toDetectResult(best);
     return fallbackDetect();
   } catch {
     return fallbackDetect();

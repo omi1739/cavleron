@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Icon } from "@/components/icons";
 import { Spinner } from "@/components/ui";
 import { cx } from "@/lib/cx";
@@ -333,6 +334,7 @@ export function ScanCameraSession({
   const flashTimerRef = useRef<number | null>(null);
 
   const [cameraState, setCameraState] = useState<CameraState>("starting");
+  const [mounted, setMounted] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [facing, setFacing] = useState<"environment" | "user">("environment");
   const [hasTorch, setHasTorch] = useState(false);
@@ -857,7 +859,16 @@ export function ScanCameraSession({
 
   /* ───────────────────────────── lifecycle ───────────────────────────── */
 
+  // Render the overlay into document.body. Fixed dialogs inside the tool's
+  // page tree can be trapped by an ancestor transform/filter (or the mobile
+  // browser's dynamic toolbar), which is what made the viewfinder stop short
+  // of a true full screen on phones.
   useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    if (!mounted) return;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     debugEnabledRef.current =
@@ -876,7 +887,7 @@ export function ScanCameraSession({
       shotsRef.current = [];
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [mounted]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -892,14 +903,14 @@ export function ScanCameraSession({
   // Track the viewfinder box so the live outline can be drawn over `object-cover`.
   useEffect(() => {
     const node = stageRef.current;
-    if (!node || typeof ResizeObserver === "undefined") return;
+    if (!mounted || !node || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver((entries) => {
       const rect = entries[0]?.contentRect;
       if (rect) setStageSize({ width: rect.width, height: rect.height });
     });
     observer.observe(node);
     return () => observer.disconnect();
-  }, []);
+  }, [mounted]);
 
   const closeOrFinish = () => {
     if (shotsRef.current.length === 0) onCancel();
@@ -975,16 +986,25 @@ export function ScanCameraSession({
     );
   });
 
-  return (
+  if (!mounted) return null;
+
+  return createPortal(
     <>
       <div
-        className="fixed inset-0 z-[60] animate-fade-up flex flex-col bg-[#0d1418] text-white"
+        className="fixed inset-0 z-[60] h-[100dvh] w-full overflow-hidden bg-black text-white"
         role="dialog"
         aria-modal="true"
         aria-label="Scan with the camera"
       >
-        {/* Top bar */}
-        <div className="relative z-30 flex items-center justify-between gap-2 border-b border-white/10 px-3 py-2.5 sm:px-5">
+        {/* Top bar — floats over the full-screen viewfinder */}
+        <div
+          className="absolute inset-x-0 top-0 z-30 flex items-center justify-between gap-2 bg-gradient-to-b from-black/80 via-black/45 to-transparent px-3 pb-10 sm:px-5"
+          style={{
+            paddingTop: "calc(env(safe-area-inset-top, 0px) + 0.625rem)",
+            paddingLeft: "max(0.75rem, env(safe-area-inset-left, 0px))",
+            paddingRight: "max(0.75rem, env(safe-area-inset-right, 0px))",
+          }}
+        >
           <button
             type="button"
             onClick={closeOrFinish}
@@ -1069,8 +1089,8 @@ export function ScanCameraSession({
           </div>
         </div>
 
-        {/* Viewfinder */}
-        <div ref={stageRef} className="relative flex-1 overflow-hidden bg-black">
+        {/* Viewfinder — fills the whole screen behind the controls */}
+        <div ref={stageRef} className="absolute inset-0 z-0 overflow-hidden bg-black">
           {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
           <video
             ref={videoRef}
@@ -1087,7 +1107,13 @@ export function ScanCameraSession({
           />
 
           {cameraState !== "live" && (
-            <div className="absolute inset-0 grid place-items-center px-6 text-center">
+            <div
+              className="absolute inset-0 grid place-items-center px-6 text-center"
+              style={{
+                paddingTop: "calc(env(safe-area-inset-top, 0px) + 4.5rem)",
+                paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 14rem)",
+              }}
+            >
               <div className="max-w-sm">
                 <span className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-white/10">
                   <Icon name="scan" className="h-6 w-6 text-white" />
@@ -1113,7 +1139,13 @@ export function ScanCameraSession({
 
           {cameraState === "live" && (
             <div className="pointer-events-none absolute inset-0" aria-hidden="true">
-              <div className="absolute inset-x-[7%] inset-y-[9%] rounded-lg border border-white/25 shadow-[0_0_0_9999px_rgba(4,8,10,0.42)]">
+              <div
+                className="absolute inset-x-[7%] rounded-lg border border-white/20"
+                style={{
+                  top: "calc(env(safe-area-inset-top, 0px) + 5.5rem)",
+                  bottom: "calc(env(safe-area-inset-bottom, 0px) + 14.5rem)",
+                }}
+              >
                 <span className="absolute -left-0.5 -top-0.5 h-9 w-9 rounded-tl-lg border-l-4 border-t-4 border-[#7ee6c6]" />
                 <span className="absolute -right-0.5 -top-0.5 h-9 w-9 rounded-tr-lg border-r-4 border-t-4 border-[#7ee6c6]" />
                 <span className="absolute -bottom-0.5 -left-0.5 h-9 w-9 rounded-bl-lg border-b-4 border-l-4 border-[#7ee6c6]" />
@@ -1129,7 +1161,10 @@ export function ScanCameraSession({
 
           {/* Status pill */}
           {statusPill && (
-            <div className="pointer-events-none absolute inset-x-0 top-3 z-20 flex justify-center px-4">
+            <div
+              className="pointer-events-none absolute inset-x-0 z-20 flex justify-center px-4"
+              style={{ top: "calc(env(safe-area-inset-top, 0px) + 4.25rem)" }}
+            >
               <span
                 className={cx(
                   "rounded-full px-3.5 py-1.5 text-[11px] font-semibold shadow-lift backdrop-blur-sm",
@@ -1147,7 +1182,8 @@ export function ScanCameraSession({
 
           {hud && (
             <div
-              className="pointer-events-none absolute bottom-16 left-3 z-20 rounded-md bg-black/85 px-2 py-1 font-mono text-[10px] leading-tight text-[#7ee6c6]"
+              className="pointer-events-none absolute left-3 z-20 rounded-md bg-black/85 px-2 py-1 font-mono text-[10px] leading-tight text-[#7ee6c6]"
+              style={{ bottom: "calc(env(safe-area-inset-bottom, 0px) + 15rem)" }}
               title="Detector stats — open the page with ?scan-debug"
             >
               {hud}
@@ -1157,7 +1193,10 @@ export function ScanCameraSession({
           {flash && <div className="absolute inset-0 bg-white/70" />}
 
           {notice && (
-            <div className="absolute inset-x-3 top-14 z-20 mx-auto flex max-w-md items-start gap-2 rounded-xl border border-white/15 bg-black/80 px-3.5 py-2.5 text-xs leading-relaxed text-white/90 shadow-lift sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2">
+            <div
+              className="absolute inset-x-3 z-20 mx-auto flex max-w-md items-start gap-2 rounded-xl border border-white/15 bg-black/80 px-3.5 py-2.5 text-xs leading-relaxed text-white/90 shadow-lift sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2"
+              style={{ top: "calc(env(safe-area-inset-top, 0px) + 7rem)" }}
+            >
               <span className="flex-1">{notice}</span>
               <button
                 type="button"
@@ -1171,8 +1210,15 @@ export function ScanCameraSession({
           )}
         </div>
 
-        {/* Bottom controls */}
-        <div className="relative z-30 border-t border-white/10 bg-[#0d1418] px-3 pb-4 pt-3 sm:px-5">
+        {/* Bottom controls — float over the full-screen viewfinder */}
+        <div
+          className="absolute inset-x-0 bottom-0 z-30 border-t border-white/10 bg-gradient-to-t from-black/90 via-black/65 to-transparent px-3 pt-10 sm:px-5"
+          style={{
+            paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 1rem)",
+            paddingLeft: "max(0.75rem, env(safe-area-inset-left, 0px))",
+            paddingRight: "max(0.75rem, env(safe-area-inset-right, 0px))",
+          }}
+        >
           {shots.length > 0 && (
             <div className="mb-2.5 overflow-x-auto pb-1">
               <ul className="flex min-w-min gap-2.5 pr-6">{strip}</ul>
@@ -1327,6 +1373,7 @@ export function ScanCameraSession({
           onClose={() => setEditingId(null)}
         />
       )}
-    </>
+    </>,
+    document.body,
   );
 }
