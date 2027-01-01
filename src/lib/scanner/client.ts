@@ -3,13 +3,14 @@ import { IMAGE_MIME, type ImageKind } from "../files";
 import type { OutputFormat } from "../image/types";
 import type { ScanAdjustments, ScanFilter } from "./enhance";
 import type { Quad } from "./math";
-import type {
-  DetectResult,
-  RenderPayload,
-  RenderResult,
-  ScannerWorkerRequest,
-  ScannerWorkerResponse,
-  ScanTarget,
+import {
+  RAW_FRAME_TYPE,
+  type DetectResult,
+  type RenderPayload,
+  type RenderResult,
+  type ScannerWorkerRequest,
+  type ScannerWorkerResponse,
+  type ScanTarget,
 } from "./types";
 
 export interface RenderScanOptions {
@@ -162,25 +163,41 @@ export async function detectDocumentQuad(
 }
 
 /**
- * Find the page outline, retrying with the whole-frame "card" search when the
- * chosen mode comes back empty. The card pass looks for any neat rectangle
- * anywhere in the photo with a much smaller minimum size, so a page shot at an
- * odd angle or against a busy background still gets a real outline instead of
- * silently falling back to a fixed inset the user then has to drag by hand.
+ * Find the page outline in a raw viewfinder frame.
  *
- * Only used on captured photos — the live viewfinder runs the plain detector
- * so it stays cheap enough to poll several times a second.
+ * The RGBA pixels go to the worker untouched — no JPEG to encode on the main
+ * thread and nothing to decode on the other side. Encoding every live frame is
+ * what made the outline feel laggy, so the viewfinder uses this while saved
+ * photos keep taking the `detectDocumentQuad` path.
+ *
+ * The worker runs the same three-pass search (global edges → local contrast →
+ * whole-frame), so a live frame and a captured photo get identical treatment.
  */
-export async function detectPageOutline(
-  source: Blob,
-  sourceKind: ImageKind,
+export async function detectFrame(
+  pixels: ImageData,
   target: ScanTarget = "document",
   onProgress?: (value: number, label?: string) => void,
 ): Promise<DetectResult> {
-  const first = await detectDocumentQuad(source, sourceKind, target, onProgress);
-  if (first.detected || target === "card") return first;
-  const retry = await detectDocumentQuad(source, sourceKind, "card", onProgress);
-  return retry.detected ? retry : first;
+  const buffer = pixels.data.buffer as ArrayBuffer;
+  const message = await postRequest(
+    (id, bytes) => ({
+      id,
+      type: "detect",
+      payload: {
+        input: bytes,
+        inputType: RAW_FRAME_TYPE,
+        width: pixels.width,
+        height: pixels.height,
+        target,
+      },
+    }),
+    buffer,
+    onProgress,
+  );
+  if (message.type !== "detected") {
+    throw new ToolError("scanner-error", "The scanner returned an unexpected result. Please try again.");
+  }
+  return message.result;
 }
 
 /** Perspective-correct, enhance and encode one scanned page. */

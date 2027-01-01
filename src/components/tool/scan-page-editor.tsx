@@ -24,7 +24,7 @@ import {
   type PageMarks,
   type SignaturePlacement,
 } from "@/lib/scanner/marks";
-import { detectPageOutline, renderScanPage } from "@/lib/scanner/client";
+import { detectDocumentQuad, renderScanPage } from "@/lib/scanner/client";
 import type { ScanAdjustments, ScanFilter } from "@/lib/scanner/enhance";
 import { insetQuad, isUsableQuad, suggestRotation, type Quad } from "@/lib/scanner/math";
 import {
@@ -180,7 +180,7 @@ export function ScanPageEditor({
     let alive = true;
     void (async () => {
       try {
-        const found = await detectPageOutline(file, kind, target, (value, label) => {
+        const found = await detectDocumentQuad(file, kind, target, (value, label) => {
           if (!alive) return;
           setDetectProgress(value);
           if (label) setDetectLabel(label);
@@ -518,7 +518,7 @@ export function ScanPageEditor({
               setError(null);
               void (async () => {
                 try {
-                  const found = await detectPageOutline(file, kind, target, (value, label) => {
+                  const found = await detectDocumentQuad(file, kind, target, (value, label) => {
                     setDetectProgress(value);
                     if (label) setDetectLabel(label);
                   });

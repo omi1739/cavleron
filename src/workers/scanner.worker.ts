@@ -27,6 +27,7 @@ import {
 } from "../lib/scanner/math";
 import {
   DETECT_MAX_EDGE,
+  RAW_FRAME_TYPE,
   SCAN_MIN_QUAD_AREA,
   SCAN_PAGE_EDGE,
   type DetectPayload,
@@ -55,7 +56,19 @@ function friendly(error: unknown, fallback: string): string {
 
 /* ───────────────────────────── Decoding ───────────────────────────── */
 
-async function decodeToCanvas(input: ArrayBuffer, inputType: string): Promise<OffscreenCanvas> {
+async function decodeToCanvas(input: ArrayBuffer, inputType: string, width?: number, height?: number): Promise<OffscreenCanvas> {
+  // Live viewfinder frames arrive as raw RGBA pixels: no JPEG to encode on the
+  // main thread and nothing to decode here, which is what keeps the outline
+  // responsive enough to feel live.
+  if (inputType === RAW_FRAME_TYPE) {
+    if (!width || !height) throw new Error("This camera frame arrived incomplete. Please try again.");
+    const canvas = new OffscreenCanvas(width, height);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Your browser does not support the canvas features needed for scanning.");
+    ctx.putImageData(new ImageData(new Uint8ClampedArray(input), width, height), 0, 0);
+    return canvas;
+  }
+
   let bitmap: ImageBitmap;
   try {
     bitmap = await createImageBitmap(new Blob([input], { type: inputType }));
@@ -283,7 +296,7 @@ const NO_OUTLINE_WARNING =
 
 async function handleDetect(id: number, payload: DetectPayload): Promise<DetectResult> {
   report(id, 6, "Preparing photo…");
-  const canvas = await decodeToCanvas(payload.input, payload.inputType);
+  const canvas = await decodeToCanvas(payload.input, payload.inputType, payload.width, payload.height);
   const source = scaleToMaxEdge(readPixels(canvas), DETECT_MAX_EDGE);
 
   report(id, 16, "Loading edge detection…");
@@ -299,9 +312,13 @@ async function handleDetect(id: number, payload: DetectPayload): Promise<DetectR
 
   report(id, 58, "Looking for the page outline…");
   try {
-    // Fast global pass first; the adaptive pass only runs when that fought back.
+    // Three chances, cheapest first: global edges, local contrast, then a
+    // whole-frame search with the much smaller minimum size — so a page that is
+    // dim, unevenly lit, small or off-centre still gets a real outline instead
+    // of a best-guess inset the user has to drag by hand.
     let candidate = detectCandidate(cv, source, payload.target);
     if (!candidate) candidate = detectCandidate(cv, source, payload.target, "adaptive");
+    if (!candidate && payload.target !== "card") candidate = detectCandidate(cv, source, "card");
     if (!candidate) return fallbackDetect(payload.target, NO_OUTLINE_WARNING);
     return {
       quad: candidate.quad,

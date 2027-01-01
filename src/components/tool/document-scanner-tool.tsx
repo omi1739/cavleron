@@ -18,7 +18,7 @@ import {
   type PdfOrientationOption,
   type PdfPageSizeOption,
 } from "@/lib/pdf/types";
-import { cancelScanProcessing, detectPageOutline, renderScanPage } from "@/lib/scanner/client";
+import { cancelScanProcessing, detectDocumentQuad, renderScanPage } from "@/lib/scanner/client";
 import type { ScanAdjustments, ScanFilter } from "@/lib/scanner/enhance";
 import { insetQuad, isUsableQuad, type Quad } from "@/lib/scanner/math";
 import {
@@ -177,7 +177,7 @@ export function DocumentScannerTool() {
     setDetectProgress(0);
     setDetectLabel("Opening photo…");
     try {
-      const found = await detectPageOutline(item.file, item.kind, mode, (value, label) => {
+      const found = await detectDocumentQuad(item.file, item.kind, mode, (value, label) => {
         setDetectProgress(value);
         if (label) setDetectLabel(label);
       });

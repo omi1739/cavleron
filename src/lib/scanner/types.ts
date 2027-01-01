@@ -9,7 +9,13 @@ export interface DetectPayload {
   input: ArrayBuffer;
   inputType: string;
   target: ScanTarget;
+  /** Set for raw RGBA viewfinder frames, so nothing has to be encoded. */
+  width?: number;
+  height?: number;
 }
+
+/** `inputType` for a raw RGBA frame — bypasses image decoding completely. */
+export const RAW_FRAME_TYPE = "image/raw";
 
 export interface DetectResult {
   quad: Quad;

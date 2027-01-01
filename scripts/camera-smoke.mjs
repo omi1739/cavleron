@@ -283,7 +283,8 @@ const shutter = () => page.getByRole("button", { name: /^Capture photo/ });
 console.log("\nCamera → Images to PDF");
 
 await step("Opens the full-screen viewfinder with a live camera", async () => {
-  await page.goto(`${BASE}/image-to-pdf/`, { waitUntil: "load" });
+  // ?scan-debug turns on the on-screen detector stats.
+  await page.goto(`${BASE}/image-to-pdf/?scan-debug`, { waitUntil: "load" });
   await page.getByRole("button", { name: "Scan with camera" }).first().click();
   await dialog().waitFor({ timeout: 15000 });
   await waitFor(() => {
@@ -294,6 +295,21 @@ await step("Opens the full-screen viewfinder with a live camera", async () => {
   assert(overflow === "hidden", `body scroll should be locked, got "${overflow}"`);
   const modes = await page.getByRole("group", { name: "Capture mode" }).getByRole("button").allTextContents();
   assert(modes.join("|") === "Single|Batch|Auto", `expected Single/Batch/Auto modes, got ${modes.join("|")}`);
+
+  // The raw-frame detector must actually keep up — this is the number that
+  // decides whether the viewfinder feels live or laggy.
+  const hud = page.locator('[title*="Detector stats"]');
+  await hud.waitFor({ timeout: 30000 });
+  await waitFor(
+    () => {
+      const text = document.querySelector('[title*="Detector stats"]')?.textContent ?? "";
+      const runs = /(\d+) runs\/s/.exec(text);
+      return Boolean(runs && Number(runs[1]) >= 2);
+    },
+    { timeout: 30000, message: "the detector to report at least 2 runs per second" },
+  );
+  const stats = (await hud.textContent())?.trim() ?? "";
+  console.log(`      detector: ${stats}`);
 });
 
 await step("Finds the page outline live and draws it over the viewfinder", async () => {

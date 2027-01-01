@@ -6,7 +6,7 @@ import { Spinner } from "@/components/ui";
 import { cx } from "@/lib/cx";
 import { getErrorMessage } from "@/lib/errors";
 import { LIMITS, inspectImage, validateImageFile, type ImageKind } from "@/lib/files";
-import { cancelScanProcessing, detectDocumentQuad, detectPageOutline, renderScanPage } from "@/lib/scanner/client";
+import { cancelScanProcessing, detectDocumentQuad, detectFrame, renderScanPage } from "@/lib/scanner/client";
 import type { ScanAdjustments, ScanFilter } from "@/lib/scanner/enhance";
 import { EMPTY_MARKS, applyPageMarks, type PageMarks } from "@/lib/scanner/marks";
 import {
@@ -25,11 +25,11 @@ const ACCEPT = "image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp";
 const MAX_SHOTS = LIMITS.MAX_IMAGES_TO_PDF;
 
 /** How long to wait between two live edge-detection runs. */
-const LIVE_INTERVAL_MS = 420;
+const LIVE_INTERVAL_MS = 150;
 /** Never run detections back-to-back — a slow phone needs breathing room. */
-const LIVE_MIN_GAP_MS = 150;
+const LIVE_MIN_GAP_MS = 60;
 /** Longest side of the viewfinder frame grabbed for live detection. */
-const LIVE_FRAME_EDGE = 640;
+const LIVE_FRAME_EDGE = 400;
 /** How strongly the drawn outline eases towards the newest detection, per frame. */
 const OUTLINE_EASING = 0.3;
 /** Corner movement (normalised) below which two outlines count as the same. */
@@ -142,26 +142,26 @@ function tickHaptic() {
 
 /* ───────────────────────────── frame helpers ───────────────────────────── */
 
-/** Grab the current video frame as a JPEG, scaled so its longest side is `maxEdge`. */
-function grabFrame(video: HTMLVideoElement, maxEdge: number): Promise<Blob | null> {
-  return new Promise((resolve) => {
-    const longest = Math.max(video.videoWidth, video.videoHeight);
-    if (!longest) {
-      resolve(null);
-      return;
-    }
-    const scale = Math.min(1, maxEdge / longest);
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
-    canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
-    const ctx = canvas.getContext("2d");
-    if (!ctx) {
-      resolve(null);
-      return;
-    }
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    canvas.toBlob((blob) => resolve(blob), "image/jpeg", 0.72);
-  });
+/** Reused so a frame grab costs no allocations — this runs many times a second. */
+let frameCanvas: HTMLCanvasElement | null = null;
+
+/**
+ * Grab the current video frame as raw RGBA pixels. Nothing is encoded: the
+ * pixels go to the worker as-is, which is what makes the outline responsive
+ * enough to feel live instead of lumpy.
+ */
+function grabFramePixels(video: HTMLVideoElement, maxEdge: number): ImageData | null {
+  const longest = Math.max(video.videoWidth, video.videoHeight);
+  if (!longest) return null;
+  const scale = Math.min(1, maxEdge / longest);
+  if (!frameCanvas) frameCanvas = document.createElement("canvas");
+  const canvas = frameCanvas;
+  canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+  canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return null;
+  ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+  return ctx.getImageData(0, 0, canvas.width, canvas.height);
 }
 
 const lumaCanvas = typeof document === "undefined" ? null : document.createElement("canvas");
@@ -364,6 +364,10 @@ export function ScanCameraSession({
   /** When Auto mode was switched on — it may not fire before this settles. */
   const autoArmedRef = useRef(0);
   const lastCaptureRef = useRef(0);
+  /** Turned on by ?scan-debug — prints the live detector's real numbers. */
+  const debugEnabledRef = useRef(false);
+  const debugStatsRef = useRef({ runs: 0, found: 0, last: 0 });
+  const [hud, setHud] = useState<string | null>(null);
   modeRef.current = mode;
   autoRotateRef.current = autoRotate;
   soundRef.current = soundOn;
@@ -484,7 +488,7 @@ export function ScanCameraSession({
         let detected = false;
         let note: string | null = null;
         try {
-          const found = await detectPageOutline(shot.file, shot.kind, target);
+          const found = await detectDocumentQuad(shot.file, shot.kind, target);
           quad = found.quad;
           detected = found.detected;
           note = found.warning ?? null;
@@ -728,10 +732,24 @@ export function ScanCameraSession({
       running = true;
       const started = performance.now();
       try {
-        const frame = await grabFrame(video, LIVE_FRAME_EDGE);
+        const frame = grabFramePixels(video, LIVE_FRAME_EDGE);
         if (!frame) return;
-        const found = await detectPageOutline(frame, "jpeg", target);
+        const found = await detectFrame(frame, target);
         if (!alive) return;
+
+        if (debugEnabledRef.current) {
+          const stats = debugStatsRef.current;
+          stats.runs += 1;
+          stats.last = Math.round(performance.now() - started);
+          if (found.detected) stats.found += 1;
+          if (stats.runs >= 6) {
+            setHud(
+              `${stats.runs} runs/s · ${stats.last} ms · ${stats.found}/${stats.runs} found · ${frame.width}×${frame.height}`,
+            );
+            stats.runs = 0;
+            stats.found = 0;
+          }
+        }
 
         // The drawn outline eases towards this in its own animation frame, so
         // a detector running a couple of times a second still looks smooth.
@@ -817,6 +835,8 @@ export function ScanCameraSession({
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    debugEnabledRef.current =
+      typeof window !== "undefined" && new URLSearchParams(window.location.search).has("scan-debug");
     void startCamera("environment");
     void warmUpDetector();
     return () => {
@@ -1097,6 +1117,15 @@ export function ScanCameraSession({
               >
                 {statusPill.text}
               </span>
+            </div>
+          )}
+
+          {hud && (
+            <div
+              className="pointer-events-none absolute bottom-16 left-3 z-20 rounded-md bg-black/85 px-2 py-1 font-mono text-[10px] leading-tight text-[#7ee6c6]"
+              title="Detector stats — open the page with ?scan-debug"
+            >
+              {hud}
             </div>
           )}
 
