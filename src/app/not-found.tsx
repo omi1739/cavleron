@@ -15,7 +15,7 @@ export default function NotFound() {
       <div className="mt-8 flex flex-wrap gap-3">
         <Link
           href="/"
-          className="inline-flex h-11 items-center gap-2 rounded-lg bg-brand px-5 text-sm font-semibold text-white transition-colors hover:bg-brand-deep"
+          className="inline-flex h-11 items-center gap-2 rounded-lg bg-brand-solid px-5 text-sm font-semibold text-white transition-colors hover:bg-brand-solid-hover"
         >
           <Icon name="home" className="h-4 w-4" />
           Back to home

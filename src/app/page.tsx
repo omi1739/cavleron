@@ -132,7 +132,7 @@ export default function HomePage() {
             <div className="mt-7 flex flex-wrap items-center gap-3">
               <Link
                 href="#tools"
-                className="inline-flex h-11 items-center gap-2 rounded border border-brand bg-brand px-4 text-[0.95rem] font-semibold text-white hover:bg-brand-deep hover:border-brand-deep"
+                className="inline-flex h-11 items-center gap-2 rounded border border-brand-solid bg-brand-solid px-4 text-[0.95rem] font-semibold text-white hover:bg-brand-solid-hover hover:border-brand-solid-hover"
               >
                 Browse tools
                 <Icon name="arrowRight" className="h-4 w-4" />
@@ -203,20 +203,20 @@ export default function HomePage() {
               <div className="absolute right-0 top-0 w-[37%] rotate-3 rounded-2xl border border-line bg-card p-2.5 shadow-lift">
                 <div className="relative aspect-[4/5] overflow-hidden rounded-xl bg-gradient-to-b from-[#c7dfea] to-[#eef4f1]">
                   <div className="absolute right-3 top-3 h-7 w-7 rounded-full bg-accent/85" />
-                  <div className="absolute -bottom-5 left-[-12%] h-24 w-[78%] rounded-[50%] bg-brand/25" />
-                  <div className="absolute -bottom-7 right-[-18%] h-24 w-[88%] rounded-[50%] bg-brand/70" />
+                  <div className="absolute -bottom-5 left-[-12%] h-24 w-[78%] rounded-[50%] bg-[#0c6b52]/25" />
+                  <div className="absolute -bottom-7 right-[-18%] h-24 w-[88%] rounded-[50%] bg-[#0c6b52]/70" />
                   <div className="absolute left-1/2 top-[32%] h-9 w-9 -translate-x-1/2 rounded-full bg-[#efd0b5]" />
-                  <div className="absolute left-1/2 top-[55%] h-14 w-[68%] -translate-x-1/2 rounded-t-full bg-ink/85" />
+                  <div className="absolute left-1/2 top-[55%] h-14 w-[68%] -translate-x-1/2 rounded-t-full bg-[#16242d]/85" />
                 </div>
                 <p className="mt-2 px-1 pb-0.5 font-mono text-[10px] text-ink-soft">413 × 531 px · JPG</p>
               </div>
 
               <div className="absolute bottom-0 left-0 w-[54%] -rotate-3 rounded-2xl border border-line bg-card p-3 shadow-lift">
                 <div className="checkerboard flex h-20 items-center justify-center rounded-lg border border-line px-3">
-                  <svg viewBox="0 0 170 50" className="h-12 w-full text-ink" fill="none">
+                  <svg viewBox="0 0 170 50" className="h-12 w-full" fill="none">
                     <path
                       d="M6 36c10-22 16-28 20-26s-4 24 4 25 12-22 18-21 0 17 7 18 12-15 18-14 0 12 8 11 8-10 16-12 10 4 16 1 12-8 19-7"
-                      stroke="currentColor"
+                      stroke="#16242d"
                       strokeWidth="2.3"
                       strokeLinecap="round"
                     />
@@ -260,14 +260,14 @@ export default function HomePage() {
       </section>
 
       {/* ── Privacy band ─────────────────────────────────────────────────── */}
-      <section className="bg-brand-deep text-paper">
+      <section className="bg-band text-band-ink">
         <div className="mx-auto grid w-full max-w-6xl gap-8 px-5 py-12 sm:px-8 sm:py-14 lg:grid-cols-[0.9fr_1.4fr] lg:items-center">
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Private by design</p>
             <h2 className="mt-2 font-display text-3xl font-medium leading-tight sm:text-4xl">
               Your files stay on your device.
             </h2>
-            <p className="mt-3 max-w-md text-sm leading-relaxed text-paper/75">
+            <p className="mt-3 max-w-md text-sm leading-relaxed text-band-ink/75">
               Signatures, ID photos and admission documents are sensitive. That is why our tools process them locally
               in your browser instead of sending them to a server.
             </p>
@@ -281,12 +281,12 @@ export default function HomePage() {
           </div>
           <div className="grid gap-4 sm:grid-cols-3">
             {TRUST_POINTS.map((point) => (
-              <div key={point.title} className="rounded-xl border border-white/12 bg-white/[0.05] p-4">
-                <span className="grid h-9 w-9 place-items-center rounded-lg bg-paper/10 text-accent">
+              <div key={point.title} className="rounded-xl border border-band-ink/12 bg-band-ink/[0.05] p-4">
+                <span className="grid h-9 w-9 place-items-center rounded-lg bg-band-ink/10 text-accent">
                   <Icon name={point.icon} className="h-[18px] w-[18px]" />
                 </span>
-                <h3 className="mt-3 text-[15px] font-bold text-paper">{point.title}</h3>
-                <p className="mt-1.5 text-[13px] leading-relaxed text-paper/70">{point.body}</p>
+                <h3 className="mt-3 text-[15px] font-bold text-band-ink">{point.title}</h3>
+                <p className="mt-1.5 text-[13px] leading-relaxed text-band-ink/70">{point.body}</p>
               </div>
             ))}
           </div>
@@ -309,7 +309,7 @@ export default function HomePage() {
 
           <ol className="mt-10 grid gap-4 md:grid-cols-3">
             {HOW_STEPS.map((step) => (
-              <li key={step.number} className="rounded-xl border border-line bg-paper p-5">
+              <li key={step.number} className="rounded-xl border border-line bg-card p-5">
                 <span className="font-mono text-xs font-semibold tracking-[0.18em] text-brand">{step.number}</span>
                 <h3 className="mt-3 font-display text-xl font-semibold text-ink">{step.title}</h3>
                 <p className="mt-2 text-sm leading-relaxed text-ink-soft">{step.body}</p>

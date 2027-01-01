@@ -37,15 +37,24 @@
   --color-line: #e0d9ca;
   --color-line-strong: #c8bfae;
   --color-brand: #0c6b52;
+  --color-brand-solid: #0c6b52;
+  --color-brand-solid-hover: #074b3a;
   --color-brand-deep: #074b3a;
   --color-brand-soft: #e2f0ea;
   --color-accent: #e09a2f;
   --color-accent-deep: #8f5408;
   --color-accent-soft: #fbf0dc;
   --color-danger: #b3261e;
+  --color-danger-solid: #b3261e;
+  --color-danger-solid-hover: #8f1d16;
   --color-danger-soft: #fbe9e6;
   --color-ok: #17694a;
   --color-ok-soft: #e4f3eb;
+  --color-band: #074b3a;
+  --color-band-ink: #f6f3eb;
+  --color-footer: #16242d;
+  --color-footer-ink: #f6f3eb;
+  --color-knob: #ffffff;
 
   --shadow-card: 0 1px 2px rgba(22, 36, 45, 0.06), 0 4px 12px -6px rgba(22, 36, 45, 0.10);
   --shadow-lift: 0 1px 2px rgba(22, 36, 45, 0.06), 0 8px 24px -10px rgba(22, 36, 45, 0.12);
@@ -69,27 +78,49 @@
 /* ──────── Dark theme ──────── */
 [data-theme="dark"] {
   color-scheme: dark;
-  --color-paper: #0a0c0a;
-  --color-paper-deep: #090b09;
-  --color-card: #0f120f;
-  --color-ink: #e8eae9;
-  --color-ink-soft: #a8b2ad;
-  --color-ink-faint: #6e7a72;
-  --color-line: #2a322e;
-  --color-line-strong: #3d4740;
-  --color-brand: #34d399;
-  --color-brand-deep: #10b981;
-  --color-brand-soft: rgba(52, 211, 153, 0.10);
+  /* Layered slate-graphite surfaces with a mint accent, instead of near-black
+     green-tinted boxes that blend together. */
+  --color-paper: #0b0f14;
+  --color-paper-deep: #070b0f;
+  --color-card: #121923;
+  --color-ink: #edf2f6;
+  --color-ink-soft: #b1bfca;
+  --color-ink-faint: #8495a3;
+  --color-line: #25323e;
+  --color-line-strong: #384856;
+  --color-brand: #4ade9f;
+  /* Solid primary buttons stay deep emerald so white labels keep strong contrast. */
+  --color-brand-solid: #0e7f66;
+  --color-brand-solid-hover: #0b6a56;
+  --color-brand-deep: #86efc4;
+  --color-brand-soft: rgba(74, 222, 159, 0.13);
   --color-accent: #fbbf24;
-  --color-accent-deep: #d97706;
-  --color-accent-soft: rgba(251, 191, 36, 0.10);
-  --color-danger: #f87171;
-  --color-danger-soft: rgba(248, 113, 113, 0.10);
-  --color-ok: #34d399;
-  --color-ok-soft: rgba(52, 211, 153, 0.10);
+  --color-accent-deep: #fcd34d;
+  --color-accent-soft: rgba(251, 191, 36, 0.13);
+  --color-danger: #fca5a5;
+  --color-danger-solid: #c43c34;
+  --color-danger-solid-hover: #a9322b;
+  --color-danger-soft: rgba(248, 113, 113, 0.13);
+  --color-ok: #4ade9f;
+  --color-ok-soft: rgba(74, 222, 159, 0.12);
+  --color-band: #0e2f28;
+  --color-band-ink: #e8f4ef;
+  --color-footer: #070b0f;
+  --color-footer-ink: #e6edf2;
+  --color-knob: #0b0f14;
 
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35), 0 8px 24px -16px rgba(0, 0, 0, 0.45);
-  --shadow-lift: 0 2px 4px rgba(0, 0, 0, 0.3), 0 18px 40px -22px rgba(0, 0, 0, 0.5);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.5), 0 10px 28px -18px rgba(0, 0, 0, 0.7);
+  --shadow-lift: 0 2px 6px rgba(0, 0, 0, 0.45), 0 24px 48px -24px rgba(0, 0, 0, 0.75);
+}
+
+[data-theme="dark"] .paper-grid {
+  background-image:
+    linear-gradient(to right, rgba(237, 242, 246, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(237, 242, 246, 0.055) 1px, transparent 1px);
+}
+
+[data-theme="dark"] .paper-dots {
+  background-image: radial-gradient(rgba(237, 242, 246, 0.13) 1px, transparent 1px);
 }
 
 @layer base {
@@ -112,7 +143,7 @@
 
   ::selection {
     background-color: var(--color-brand);
-    color: #fff;
+    color: var(--color-paper);
   }
 
   :focus-visible {

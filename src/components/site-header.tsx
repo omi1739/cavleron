@@ -131,7 +131,7 @@ export function SiteHeader() {
           ))}
           <Link
             href="/#tools"
-            className="ml-2 inline-flex h-9 items-center gap-1.5 rounded border border-brand bg-brand px-3.5 text-sm font-semibold text-white hover:bg-brand-deep hover:border-brand-deep"
+            className="ml-2 inline-flex h-9 items-center gap-1.5 rounded border border-brand-solid bg-brand-solid px-3.5 text-sm font-semibold text-white hover:bg-brand-solid-hover hover:border-brand-solid-hover"
           >
             Open a tool
             <Icon name="arrowRight" className="h-4 w-4" />
@@ -198,7 +198,7 @@ export function SiteHeader() {
             <Link
               href="/#tools"
               onClick={() => setOpen(false)}
-              className="mt-2 inline-flex h-11 items-center justify-center gap-2 rounded border border-brand bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-deep hover:border-brand-deep"
+              className="mt-2 inline-flex h-11 items-center justify-center gap-2 rounded border border-brand-solid bg-brand-solid px-4 text-sm font-semibold text-white hover:bg-brand-solid-hover hover:border-brand-solid-hover"
             >
               Open a tool
               <Icon name="arrowRight" className="h-4 w-4" />

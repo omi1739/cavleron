@@ -74,7 +74,7 @@ export function PwaRegister() {
           <button
             type="button"
             onClick={() => window.location.reload()}
-            className="inline-flex h-9 items-center rounded border border-brand bg-brand px-3.5 text-[13px] font-semibold text-white hover:border-brand-deep hover:bg-brand-deep"
+            className="inline-flex h-9 items-center rounded border border-brand-solid bg-brand-solid px-3.5 text-[13px] font-semibold text-white hover:border-brand-solid-hover hover:bg-brand-solid-hover"
           >
             Refresh
           </button>

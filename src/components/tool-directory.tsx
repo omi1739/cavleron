@@ -180,7 +180,7 @@ export function ToolDirectory() {
                   className="group flex h-full flex-col rounded-2xl border border-line bg-card p-4 text-left shadow-card transition-[transform,border-color,box-shadow] duration-200 hover:-translate-y-0.5 hover:border-brand/35 hover:shadow-lift focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                 >
                   <div className="flex items-start justify-between gap-3">
-                    <span className="grid h-10 w-10 place-items-center rounded-xl bg-brand-soft text-brand transition-colors group-hover:bg-brand group-hover:text-white">
+                    <span className="grid h-10 w-10 place-items-center rounded-xl bg-brand-soft text-brand transition-colors group-hover:bg-brand-solid group-hover:text-white">
                       <Icon name={CATEGORY_ICON[category.id]} className="h-5 w-5" />
                     </span>
                     <span className="rounded-full border border-line bg-paper px-2 py-0.5 text-[11px] font-semibold tabular-nums text-ink-faint">

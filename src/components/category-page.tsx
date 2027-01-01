@@ -40,7 +40,7 @@ export function CategoryPage({ id }: { id: CategoryId }) {
       </nav>
 
       <header className="mt-6 flex flex-wrap items-center gap-4">
-        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-brand text-white">
+        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-brand-solid text-white">
           <Icon name={CATEGORY_ICON[id]} className="h-5 w-5" />
         </span>
         <div className="min-w-0">

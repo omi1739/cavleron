@@ -43,7 +43,7 @@ export function ToolCard({
       href={`/${tool.slug}/`}
       className="group flex h-full items-start gap-3 rounded-xl border border-line bg-card p-3.5 shadow-card transition-[transform,border-color,box-shadow] duration-200 hover:-translate-y-0.5 hover:border-brand/35 hover:shadow-lift focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
     >
-      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-brand/15 bg-brand-soft text-brand transition-colors group-hover:bg-brand group-hover:text-white">
+      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-brand/15 bg-brand-soft text-brand transition-colors group-hover:bg-brand-solid group-hover:text-white">
         <Icon name={tool.icon} className="h-5 w-5" />
       </span>
 

@@ -131,7 +131,7 @@ export function ToolPage({
           </details>
 
           <aside className="h-fit rounded border border-line bg-card p-5 shadow-card">
-            <span className="grid h-10 w-10 place-items-center rounded-xl bg-brand text-white">
+            <span className="grid h-10 w-10 place-items-center rounded-xl bg-brand-solid text-white">
               <Icon name="shield" className="h-5 w-5" />
             </span>
             <h2 className="mt-4 font-display text-xl font-semibold text-ink">

@@ -9,11 +9,11 @@ type ButtonSize = "sm" | "md" | "lg";
 
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
   primary:
-    "bg-brand text-white border-brand hover:bg-brand-deep active:bg-brand-deep",
+    "bg-brand-solid text-white border-brand-solid hover:bg-brand-solid-hover active:bg-brand-solid-hover",
   secondary:
     "border border-line-strong bg-card text-ink hover:border-ink/40 hover:bg-paper active:bg-paper-deep/40",
   ghost: "text-ink-soft hover:bg-ink/5 hover:text-ink",
-  danger: "bg-danger text-white border-danger hover:bg-[#8f1d16] active:bg-[#8f1d16]",
+  danger: "bg-danger-solid text-white border-danger-solid hover:bg-danger-solid-hover active:bg-danger-solid-hover",
   outline: "border border-brand text-brand hover:bg-brand-soft active:bg-brand-soft",
 };
 
@@ -288,7 +288,7 @@ export function Segmented<T extends string>({
             className={cx(
               "inline-flex items-center justify-center gap-1.5 rounded border border-transparent font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand",
               size === "sm" ? "h-7 px-2.5 text-xs" : "h-8 px-3 text-[13px]",
-              active ? "bg-brand text-white border-brand" : "text-ink-soft hover:text-ink hover:bg-ink/5",
+              active ? "bg-brand-solid text-white border-brand-solid" : "text-ink-soft hover:text-ink hover:bg-ink/5",
             )}
           >
             {option.icon && <Icon name={option.icon} className="h-3.5 w-3.5" />}
@@ -329,7 +329,7 @@ export function Toggle({
       >
         <span
           className={cx(
-            "inline-block h-3.5 w-3.5 rounded-full bg-white shadow-sm transition-transform",
+            "inline-block h-3.5 w-3.5 rounded-full bg-knob shadow-sm transition-transform",
             checked ? "translate-x-[18px]" : "translate-x-[2px]",
           )}
         />
