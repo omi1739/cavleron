@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Badge, Button, Field, IconButton, ProgressBar, Segmented, Spinner } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { FileDropzone } from "@/components/tool/file-dropzone";
+import { PdfPreviewDialog } from "@/components/tool/pdf-preview-dialog";
 import { ScanCameraSession } from "@/components/tool/scan-camera-session";
 import { downloadBlob, downloadBlobsSequentially } from "@/lib/download";
 import { cx } from "@/lib/cx";
@@ -106,6 +107,13 @@ function nextId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${idCounter}`;
 }
 
+/** `invoice-and-2-more.pdf` for multi-page documents, `invoice.pdf` for one page. */
+function pdfFileName(names: string[]): string {
+  const first = names[0]?.trim() || "document";
+  const base = names.length > 1 ? `${first}-and-${names.length - 1}-more` : first;
+  return `${base || "scan"}.pdf`;
+}
+
 export function DocumentScannerTool() {
   const [target, setTarget] = useState<ScanTarget>("document");
   const [cameraOpen, setCameraOpen] = useState(false);
@@ -133,6 +141,11 @@ export function DocumentScannerTool() {
   const [exporting, setExporting] = useState(false);
   const [exportProgress, setExportProgress] = useState(0);
   const [exportLabel, setExportLabel] = useState<string | undefined>(undefined);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [previewingPdf, setPreviewingPdf] = useState(false);
+  const [pdfPreview, setPdfPreview] = useState<{ blob: Blob; filename: string; pageCount: number } | null>(
+    null,
+  );
   const [result, setResult] = useState<{ blob: Blob; url: string; pageCount: number; size: number } | null>(null);
 
   const previewTokenRef = useRef(0);
@@ -430,13 +443,15 @@ export function DocumentScannerTool() {
   const createPdf = async () => {
     if (pages.length === 0 || exporting) return;
     setError(null);
+    setExportError(null);
     setResult(null);
     setExporting(true);
     setExportProgress(0);
     setExportLabel("Preparing pages…");
+    const list = pages;
     try {
       const inputs = await Promise.all(
-        pages.map(async (page) => ({
+        list.map(async (page) => ({
           id: page.id,
           bytes: await page.blob.arrayBuffer(),
           kind: "jpeg" as ImageKind,
@@ -457,9 +472,16 @@ export function DocumentScannerTool() {
       releaseUrl(result?.url);
       setResult({ blob: pdf.blob, url, pageCount: pdf.pageCount, size: pdf.size });
       setExportProgress(100);
+      // Creating the PDF downloads it straight away, so tapping the button
+      // visibly produces the file without hunting for a second button.
+      downloadBlob(pdf.blob, pdfFileName(list.map((page) => page.name)));
     } catch (err) {
       if (!isCancelled(err)) {
-        setError(getErrorMessage(err, "The PDF could not be created. Try a smaller page size or a lower image quality."));
+        const message = getErrorMessage(
+          err,
+          "The PDF could not be created. Try a smaller page size or a lower image quality.",
+        );
+        setExportError(message);
       }
     } finally {
       setExporting(false);
@@ -469,9 +491,46 @@ export function DocumentScannerTool() {
 
   const downloadResult = () => {
     if (!result) return;
-    const first = pages[0]?.name ?? "document";
-    const name = pages.length > 1 ? `${first}-and-${pages.length - 1}-more` : first;
-    downloadBlob(result.blob, `${name || "scan"}.pdf`);
+    downloadBlob(result.blob, pdfFileName(pages.map((page) => page.name)));
+  };
+
+  /** Build the same PDF and show it full-screen without auto-downloading. */
+  const openPdfPreview = async () => {
+    if (pages.length === 0 || previewingPdf) return;
+    setExportError(null);
+    setPreviewingPdf(true);
+    const list = pages;
+    try {
+      const inputs = await Promise.all(
+        list.map(async (page) => ({
+          id: page.id,
+          bytes: await page.blob.arrayBuffer(),
+          kind: "jpeg" as ImageKind,
+          width: page.width,
+          height: page.height,
+          rotation: page.rotation,
+        })),
+      );
+      const pdf = await createPdfFromImages(inputs, {
+        pageSize,
+        orientation,
+        marginMm: margin,
+        quality: "original",
+      });
+      setPdfPreview({
+        blob: pdf.blob,
+        filename: pdfFileName(list.map((page) => page.name)),
+        pageCount: pdf.pageCount,
+      });
+    } catch (err) {
+      if (!isCancelled(err)) {
+        setExportError(
+          getErrorMessage(err, "The PDF preview could not be built. Try a smaller page size or fewer pages."),
+        );
+      }
+    } finally {
+      setPreviewingPdf(false);
+    }
   };
 
   const downloadPages = async () => {
@@ -966,6 +1025,14 @@ export function DocumentScannerTool() {
                 <Button size="lg" icon="file" onClick={() => void createPdf()}>
                   Create PDF ({pages.length} {pages.length === 1 ? "page" : "pages"})
                 </Button>
+                <Button
+                  variant="secondary"
+                  icon="eye"
+                  disabled={previewingPdf}
+                  onClick={() => void openPdfPreview()}
+                >
+                  {previewingPdf ? "Preparing preview…" : "Preview PDF"}
+                </Button>
                 <Button variant="secondary" icon="download" onClick={() => void downloadPages()}>
                   Download pages as {imageFormat === "jpeg" ? "JPG" : "PNG"}
                 </Button>
@@ -982,6 +1049,15 @@ export function DocumentScannerTool() {
               </>
             )}
           </div>
+
+          {exportError && (
+            <p
+              role="alert"
+              className="mt-3 rounded-xl border border-danger/30 bg-danger-soft px-3.5 py-2.5 text-xs leading-relaxed text-danger"
+            >
+              {exportError}
+            </p>
+          )}
 
           {result && (
             <div className="mt-5 rounded-2xl border border-ok/30 bg-ok-soft/40 p-4">
@@ -1012,6 +1088,15 @@ export function DocumentScannerTool() {
             </div>
           )}
         </section>
+      )}
+
+      {pdfPreview && (
+        <PdfPreviewDialog
+          blob={pdfPreview.blob}
+          filename={pdfPreview.filename}
+          pageCount={pdfPreview.pageCount}
+          onClose={() => setPdfPreview(null)}
+        />
       )}
     </div>
   );

@@ -6,7 +6,7 @@
  *   which never passes through this worker.
  * - Same-origin GET requests only; cross-origin requests are ignored.
  */
-const VERSION = "student-toolkit-v10";
+const VERSION = "student-toolkit-v11";
 const STATIC_CACHE = `${VERSION}-static`;
 const PAGE_CACHE = `${VERSION}-pages`;
 const PRECACHE_URLS = ["/"];

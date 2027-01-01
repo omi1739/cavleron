@@ -250,6 +250,8 @@ export function IdCardScannerTool() {
       releaseUrl(result?.url);
       setResult({ blob: pdf.blob, url, pageCount: pdf.pageCount, size: pdf.size });
       setExportProgress(100);
+      // Create PDF downloads immediately; the ready card also keeps a repeat button.
+      downloadBlob(pdf.blob, "id-card.pdf");
     } catch (err) {
       if (!isCancelled(err)) {
         setError(

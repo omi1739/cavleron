@@ -167,7 +167,17 @@ async function handleImagesToPdf(id: number, payload: ImagesToPdfPayload): Promi
     const effectiveHeight = swapped ? image.width : image.height;
 
     let embedded;
-    const needsReencode = rotation !== 0 || quality !== "original" || image.kind === "webp";
+    // Already-small JPEG scans can be embedded byte-for-byte: re-decoding a
+    // 2400px phone scan only to re-encode it again wastes seconds and memory
+    // (and can fail on phones with limited canvas memory). Only re-encode when
+    // rotation, format conversion or downscaling actually requires it.
+    const longest = Math.max(effectiveWidth, effectiveHeight);
+    const needsDownscale = maxEdge !== null && longest > maxEdge;
+    const needsReencode =
+      rotation !== 0 ||
+      image.kind === "webp" ||
+      needsDownscale ||
+      (quality !== "original" && image.kind === "png");
 
     if (!needsReencode) {
       const raw = new Uint8Array(image.bytes);
@@ -335,7 +345,14 @@ async function handleIdCardPdf(id: number, payload: IdCardPdfPayload): Promise<P
 
   const embedSide = async (side: IdCardSide) => {
     const rotation = (((Math.round((side.rotation ?? 0) / 90) * 90) % 360) + 360) % 360;
-    const needsReencode = rotation !== 0 || options.quality !== "original" || side.kind === "webp";
+    const longest = Math.max(side.width, side.height);
+    const maxEdge = QUALITY_MAX_EDGE[options.quality];
+    const needsDownscale = maxEdge !== null && longest > maxEdge;
+    const needsReencode =
+      rotation !== 0 ||
+      options.quality !== "original" && side.kind === "png" ||
+      side.kind === "webp" ||
+      needsDownscale;
     if (!needsReencode) {
       const raw = new Uint8Array(side.bytes);
       return side.kind === "png" ? pdf.embedPng(raw) : pdf.embedJpg(raw);

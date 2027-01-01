@@ -269,6 +269,7 @@ export function ImagesToPdfTool() {
     setProgress(0);
     setProgressLabel("Reading images…");
     const signatureAtStart = signature;
+    const filename = items.length === 1 ? "image-to-pdf.pdf" : "images-to-pdf.pdf";
 
     try {
       const inputs: ImagesToPdfInput[] = [];
@@ -304,6 +305,9 @@ export function ImagesToPdfTool() {
         size: exported.size,
         signature: signatureAtStart,
       });
+      // Create PDF downloads the file right away; the ready card below still
+      // offers a Download PDF button for downloading it again.
+      downloadBlob(exported.blob, filename);
     } catch (err) {
       const cancelled = err instanceof Error && (err as { code?: string }).code === "cancelled";
       if (!cancelled && !cancelRef.current) {

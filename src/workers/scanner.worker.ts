@@ -229,7 +229,7 @@ function computeOtsu(gray: Uint8Array): number {
   return threshold;
 }
 
-function createDetectContext(cv: OpenCv, image: RgbaImage): DetectContext {
+function createDetectContext(cv: OpenCv, image: RgbaImage, includeEqualized = true): DetectContext {
   const imageData = new ImageData(new Uint8ClampedArray(image.data), image.width, image.height);
   const src = cv.matFromImageData(imageData);
   const gray = new cv.Mat();
@@ -245,8 +245,10 @@ function createDetectContext(cv: OpenCv, image: RgbaImage): DetectContext {
     clahe = new cv.CLAHE(2.0, new cv.Size(8, 8));
     clahe.apply(gray, claheGray);
     cv.GaussianBlur(claheGray, claheBlur, new cv.Size(5, 5), 0, 0, cv.BORDER_DEFAULT);
-    cv.equalizeHist(gray, equalized);
-    cv.GaussianBlur(equalized, equalizedBlur, new cv.Size(5, 5), 0, 0, cv.BORDER_DEFAULT);
+    if (includeEqualized) {
+      cv.equalizeHist(gray, equalized);
+      cv.GaussianBlur(equalized, equalizedBlur, new cv.Size(5, 5), 0, 0, cv.BORDER_DEFAULT);
+    }
     return {
       cv,
       width: image.width,
@@ -365,7 +367,7 @@ function looksLikePaperPage(evidence: CandidateEvidence): boolean {
     evidence.contrast >= 12 &&
     evidence.signed >= 6 &&
     evidence.fill >= 0.45 &&
-    evidence.support >= 0.5 &&
+    evidence.support >= 0.6 &&
     evidence.sides >= 3 &&
     evidence.supportedSides >= 3 &&
     evidence.positiveSides >= 3 &&
@@ -460,7 +462,7 @@ function candidateEvidence(
   let positiveSides = 0;
   for (let index = 0; index < 4; index += 1) {
     const sideContrastValue = sideContrasts[index];
-    if (Number.isFinite(sideContrastValue) && sideContrastValue >= 8 && sideSupport[index] >= 0.4) {
+    if (Number.isFinite(sideContrastValue) && sideContrastValue >= 10 && sideSupport[index] >= 0.5) {
       supportedSides += 1;
     }
     const sideSignedValue = sideSigned[index];
@@ -735,22 +737,32 @@ async function handleDetect(id: number, payload: DetectPayload): Promise<DetectR
   report(id, 58, "Looking for the page outline…");
   let context: DetectContext | null = null;
   try {
-    context = createDetectContext(cv, source);
+    // Live viewfinder frames run a trimmed, faster pass set (plain + CLAHE
+    // edges and the local-brightness mask); full photos keep every pass so
+    // detection accuracy is never traded away for a single saved page.
+    const live = payload.inputType === RAW_FRAME_TYPE;
+    context = createDetectContext(cv, source, !live);
     const target = payload.target;
     const minArea = SCAN_MIN_QUAD_AREA[target];
 
     // Every pass looks at a different cue: plain, CLAHE and equalised Canny
     // edges, global Otsu on plain and CLAHE luminance, and a local-brightness
-    // mask. All of them are compared against the real pixels before picking
+    // mask. All candidates are compared against the real pixels before picking
     // one, so a single noisy pass can never lock in a wrong crop.
-    const candidates: Array<Candidate | null> = [
-      detectCannyPass(cv, context, target, minArea, context.blurred, 50, 150),
-      detectCannyPass(cv, context, target, minArea, context.claheBlur, 40, 120),
-      detectCannyPass(cv, context, target, minArea, context.equalizedBlur, 40, 120),
-      detectPaperPass(cv, context, target, minArea, context.blurred),
-      detectPaperPass(cv, context, target, minArea, context.claheBlur),
-      detectLocalBrightPass(cv, context, target, minArea),
-    ];
+    const candidates: Array<Candidate | null> = live
+      ? [
+          detectCannyPass(cv, context, target, minArea, context.blurred, 50, 150),
+          detectCannyPass(cv, context, target, minArea, context.claheBlur, 40, 120),
+          detectLocalBrightPass(cv, context, target, minArea),
+        ]
+      : [
+          detectCannyPass(cv, context, target, minArea, context.blurred, 50, 150),
+          detectCannyPass(cv, context, target, minArea, context.claheBlur, 40, 120),
+          detectCannyPass(cv, context, target, minArea, context.equalizedBlur, 40, 120),
+          detectPaperPass(cv, context, target, minArea, context.blurred),
+          detectPaperPass(cv, context, target, minArea, context.claheBlur),
+          detectLocalBrightPass(cv, context, target, minArea),
+        ];
     let best: Candidate | null = null;
     for (const candidate of candidates) {
       if (candidate && (!best || candidate.score > best.score)) best = candidate;

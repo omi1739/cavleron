@@ -10,6 +10,8 @@ import { LIMITS, inspectImage, validateImageFile, type ImageKind } from "@/lib/f
 import { cancelScanProcessing, detectDocumentQuad, detectFrame, renderScanPage } from "@/lib/scanner/client";
 import type { ScanAdjustments, ScanFilter } from "@/lib/scanner/enhance";
 import { EMPTY_MARKS, applyPageMarks, type PageMarks } from "@/lib/scanner/marks";
+import { createPdfFromImages } from "@/lib/pdf/client";
+import { PdfPreviewDialog } from "./pdf-preview-dialog";
 import {
   QUAD_CORNER_KEYS,
   insetQuad,
@@ -32,11 +34,11 @@ const ACCEPT = "image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp";
 const MAX_SHOTS = LIMITS.MAX_IMAGES_TO_PDF;
 
 /** How long to wait between two live edge-detection runs. */
-const LIVE_INTERVAL_MS = 150;
-/** Never run detections back-to-back — a slow phone needs breathing room. */
-const LIVE_MIN_GAP_MS = 60;
+const LIVE_INTERVAL_MS = 140;
+/** Never run detections back-to-back — a slow phone needs a short breather. */
+const LIVE_MIN_GAP_MS = 40;
 /** Longest side of the viewfinder frame grabbed for live detection. */
-const LIVE_FRAME_EDGE = 512;
+const LIVE_FRAME_EDGE = 384;
 /** How strongly the drawn outline eases towards the newest detection, per frame. */
 const OUTLINE_EASING = 0.3;
 /** Corner distance (normalised) a page may jitter around its steady anchor for Auto. */
@@ -358,6 +360,18 @@ export function ScanCameraSession({
   const [steady, setSteady] = useState(0);
   const [stageSize, setStageSize] = useState({ width: 0, height: 0 });
   const [videoSize, setVideoSize] = useState({ width: 0, height: 0 });
+  const [pdfPreview, setPdfPreview] = useState<{ blob: Blob; filename: string; pageCount: number } | null>(
+    null,
+  );
+  const [pdfBuilding, setPdfBuilding] = useState(false);
+  const [pdfError, setPdfError] = useState<string | null>(null);
+  /** Refs mirror the visible outline so tiny jitter doesn't re-render the UI. */
+  const liveQuadRef = useRef<Quad | null>(null);
+  const liveDetectedRef = useRef(false);
+  const steadyShownRef = useRef(0);
+
+  // Always invalidate any in-flight live detection when the PDF preview opens.
+  const pdfPreviewOpenRef = useRef(false);
 
   // Mirrors used by the timed loops so they never restart on every render.
   const modeRef = useRef(mode);
@@ -448,6 +462,9 @@ export function ScanCameraSession({
     trackerRef.current = { ...EMPTY_QUAD_TRACKER };
     stableRef.current = 0;
     steadyAnchorRef.current = null;
+    liveQuadRef.current = null;
+    liveDetectedRef.current = false;
+    steadyShownRef.current = 0;
     setSteady(0);
     setLiveQuad(null);
     setLiveDetected(false);
@@ -698,6 +715,57 @@ export function ScanCameraSession({
 
   const busyCount = shots.filter((shot) => shot.status === "processing").length;
   const canFinish = shots.length > 0 && busyCount === 0;
+  pdfPreviewOpenRef.current = Boolean(pdfPreview);
+
+  /**
+   * Build a PDF from the captured pages and show it in a full-screen preview.
+   * Uses "original" quality so the already-processed scan JPEGs are embedded
+   * as-is — no extra decode/re-encode round trip on the phone.
+   */
+  const openPdfPreview = useCallback(async () => {
+    const list = shotsRef.current;
+    if (list.length === 0 || pdfBuilding) return;
+    if (list.some((shot) => shot.status === "processing")) {
+      setNotice("Wait for the captured pages to finish processing, then view the PDF.");
+      return;
+    }
+    setPdfError(null);
+    setNotice(null);
+    setPdfBuilding(true);
+    try {
+      const inputs = await Promise.all(
+        list.map(async (shot, index) => {
+          const source = shot.page?.blob ?? shot.file;
+          const kind: ImageKind = shot.page ? "jpeg" : shot.kind;
+          return {
+            id: shot.id || `scan-page-${index + 1}`,
+            bytes: await source.arrayBuffer(),
+            kind,
+            width: shot.page?.width ?? shot.width,
+            height: shot.page?.height ?? shot.height,
+            rotation: 0,
+          };
+        }),
+      );
+      const pdf = await createPdfFromImages(inputs, {
+        pageSize: "a4",
+        orientation: "auto",
+        marginMm: 10,
+        quality: "original",
+      });
+      setPdfPreview({
+        blob: pdf.blob,
+        filename: `scan-${stampRef.current}.pdf`,
+        pageCount: pdf.pageCount,
+      });
+    } catch (err) {
+      if (!isCancelled(err)) {
+        setPdfError(getErrorMessage(err, "The PDF preview could not be built. Please try again."));
+      }
+    } finally {
+      setPdfBuilding(false);
+    }
+  }, [pdfBuilding]);
 
   const finish = useCallback(() => {
     const list = shotsRef.current;
@@ -731,8 +799,9 @@ export function ScanCameraSession({
 
     const tick = async () => {
       if (!alive || running) return;
-      // Pause while pages are being processed or the crop screen is open.
-      if (queueRef.current.length > 0 || pumpingRef.current || editingRef.current) {
+      // Pause while pages are being processed, the crop screen is open or the
+      // PDF preview is covering the camera.
+      if (queueRef.current.length > 0 || pumpingRef.current || editingRef.current || pdfPreviewOpenRef.current) {
         resetTracking();
         schedule(400);
         return;
@@ -779,8 +848,18 @@ export function ScanCameraSession({
         trackerRef.current = tracked.state;
 
         if (tracked.confirmed) {
-          setLiveQuad(tracked.confirmed);
-          setLiveDetected(true);
+          // Only push a new outline target to React when it moved noticeably;
+          // tiny frame-to-frame jitter is absorbed by the outline easing, which
+          // keeps the camera UI from re-rendering several times a second.
+          const shown = liveQuadRef.current;
+          if (!shown || !quadsAgree(shown, tracked.confirmed, 0.004)) {
+            liveQuadRef.current = tracked.confirmed;
+            setLiveQuad(tracked.confirmed);
+          }
+          if (!liveDetectedRef.current) {
+            liveDetectedRef.current = true;
+            setLiveDetected(true);
+          }
           if (rawQuad && tracked.accepted) {
             // Auto-capture counts how long the confirmed outline stays near
             // one steady anchor. Small detector jitter around the anchor is
@@ -808,10 +887,17 @@ export function ScanCameraSession({
         } else {
           stableRef.current = 0;
           steadyAnchorRef.current = null;
+          liveQuadRef.current = null;
+          if (liveDetectedRef.current) {
+            liveDetectedRef.current = false;
+            setLiveDetected(false);
+          }
           setLiveQuad(null);
-          setLiveDetected(false);
         }
-        setSteady(stableRef.current);
+        if (steadyShownRef.current !== stableRef.current) {
+          steadyShownRef.current = stableRef.current;
+          setSteady(stableRef.current);
+        }
 
         if (
           tracked.confirmed &&
@@ -825,8 +911,9 @@ export function ScanCameraSession({
         ) {
           lastCaptureRef.current = performance.now();
           stableRef.current = 0;
-          steadyAnchorRef.current = null;
+          steadyShownRef.current = 0;
           setSteady(0);
+          steadyAnchorRef.current = null;
           captureRef.current();
         }
       } catch {
@@ -913,14 +1000,14 @@ export function ScanCameraSession({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || pdfPreview) return;
       event.preventDefault();
       if (editingId) setEditingId(null);
       else finish();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [finish, editingId]);
+  }, [finish, editingId, pdfPreview]);
 
   // Track the viewfinder box so the live outline can be drawn over `object-cover`.
   useEffect(() => {
@@ -1230,12 +1317,13 @@ export function ScanCameraSession({
             </div>
           )}
 
-          <div className="mb-2.5 flex justify-center">
+          <div className="mb-2.5 flex flex-wrap items-center justify-center gap-2">
             <div
               className="inline-flex rounded-full border border-white/20 bg-white/10 p-0.5 text-xs font-semibold"
               role="group"
               aria-label="Capture mode"
-            >              {(["single", "batch", "auto"] as CaptureMode[]).map((option) => (
+            >
+              {(["single", "batch", "auto"] as CaptureMode[]).map((option) => (
                 <button
                   key={option}
                   type="button"
@@ -1254,7 +1342,32 @@ export function ScanCameraSession({
                 </button>
               ))}
             </div>
+            {shots.length > 0 && (
+              <button
+                type="button"
+                onClick={() => void openPdfPreview()}
+                disabled={!canFinish || pdfBuilding}
+                aria-label="View captured pages as PDF"
+                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/25 bg-black/45 px-3.5 text-xs font-semibold text-white/90 backdrop-blur-sm transition hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3ec9a4] disabled:opacity-50"
+              >
+                {pdfBuilding ? (
+                  <Spinner className="h-3.5 w-3.5" />
+                ) : (
+                  <Icon name="file" className="h-4 w-4" />
+                )}
+                {pdfBuilding ? "Building PDF…" : "View PDF"}
+              </button>
+            )}
           </div>
+
+          {pdfError && (
+            <p
+              role="alert"
+              className="mx-auto mb-2.5 max-w-md rounded-xl border border-[#ff9d94]/40 bg-[#ff9d94]/10 px-3 py-2 text-center text-xs leading-relaxed text-[#ffb4ad]"
+            >
+              {pdfError}
+            </p>
+          )}
 
           {mode === "auto" && (
             <p className="mx-auto mb-2.5 flex max-w-md items-center justify-center gap-1.5 rounded-full border border-[#f0c06a]/45 bg-[#f0c06a]/15 px-3 py-1.5 text-center text-[11px] font-semibold leading-snug text-[#f6d79a]">
@@ -1376,6 +1489,14 @@ export function ScanCameraSession({
             setNotice(null);
           }}
           onClose={() => setEditingId(null)}
+        />
+      )}
+      {pdfPreview && (
+        <PdfPreviewDialog
+          blob={pdfPreview.blob}
+          filename={pdfPreview.filename}
+          pageCount={pdfPreview.pageCount}
+          onClose={() => setPdfPreview(null)}
         />
       )}
     </>,

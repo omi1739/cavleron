@@ -452,6 +452,32 @@ await step("Batch mode stacks one more page and waits for it to finish", async (
   assert(after === before + 1, `expected ${before + 1} pages after the batch shot, got ${after}`);
 });
 
+await step("View PDF previews the captured pages as a PDF and downloads it", async () => {
+  const total = await shotCount();
+  await page.getByRole("button", { name: "View captured pages as PDF" }).click();
+  const preview = page.getByRole("dialog", { name: "PDF preview" });
+  await preview.waitFor({ timeout: 30000 });
+  await expectFullscreen(page, '[role="dialog"][aria-label="PDF preview"]', "PDF preview");
+  await waitFor(
+    (expected) => {
+      const images = document.querySelectorAll('[role="dialog"][aria-label="PDF preview"] img');
+      return images.length === expected;
+    },
+    { timeout: 60000, message: `${total} rendered page(s) in the PDF preview`, arg: total },
+  );
+  const [download] = await Promise.all([
+    page.waitForEvent("download", { timeout: 30000 }),
+    preview.getByRole("button", { name: "Download PDF" }).click(),
+  ]);
+  const file = path.join(WORK, `preview-${download.suggestedFilename()}`);
+  await download.saveAs(file);
+  const bytes = await readFile(file);
+  assert(bytes.subarray(0, 5).toString("ascii") === "%PDF-", "preview PDF missing header");
+  assert(download.suggestedFilename().endsWith(".pdf"), "preview PDF has no .pdf filename");
+  await preview.getByRole("button", { name: "Close PDF preview" }).click();
+  await preview.waitFor({ state: "hidden", timeout: 10000 });
+});
+
 await step("Done moves the captured pages into the PDF page list", async () => {
   const total = await shotCount();
   await page.getByRole("button", { name: `Done (${total})` }).last().click();
@@ -465,22 +491,20 @@ await step("Done moves the captured pages into the PDF page list", async () => {
   assert(overflow !== "hidden", "body scroll should be released after the camera closes");
 });
 
-await step("Builds a PDF from the camera captures", async () => {
+await step("Create PDF builds and downloads the PDF straight away", async () => {
   const total = await page.evaluate(
     () => document.querySelectorAll('button[aria-label^="Remove page"]').length,
   );
+  const downloadPromise = page.waitForEvent("download", { timeout: 60000 });
   await page.getByRole("button", { name: `Create PDF (${total} page${total === 1 ? "" : "s"})` }).click();
-  const downloadButton = page.getByRole("button", { name: /^Download PDF$/ });
-  await downloadButton.waitFor({ timeout: 60000 });
-  const [download] = await Promise.all([
-    page.waitForEvent("download", { timeout: 30000 }),
-    downloadButton.click(),
-  ]);
+  const download = await downloadPromise;
   const file = path.join(WORK, download.suggestedFilename());
   await download.saveAs(file);
   const bytes = await readFile(file);
   assert(bytes.subarray(0, 5).toString("ascii") === "%PDF-", "missing PDF header");
   assert(download.suggestedFilename().endsWith(".pdf"), "not a PDF filename");
+  await page.getByText("Your PDF is ready").waitFor({ timeout: 60000 });
+  await page.getByRole("button", { name: /^Download PDF$/ }).waitFor({ timeout: 10000 });
 });
 
 await step("Document scanner uses the same full-screen camera", async () => {
