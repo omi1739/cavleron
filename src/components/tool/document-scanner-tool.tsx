@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Badge, Button, Field, IconButton, ProgressBar, Segmented, Spinner } from "@/components/ui";
+import { Alert, Button, Field, IconButton, ProgressBar, Segmented, Spinner } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { FileDropzone } from "@/components/tool/file-dropzone";
+import { DownloadReady } from "@/components/tool/download-ready";
 import { PdfPreviewDialog } from "@/components/tool/pdf-preview-dialog";
 import { ScanCameraSession } from "@/components/tool/scan-camera-session";
 import { downloadBlob } from "@/lib/download";
@@ -130,6 +131,14 @@ export function DocumentScannerTool() {
     pages: Blob[];
   } | null>(null);
   const [result, setResult] = useState<{ blob: Blob; url: string; pageCount: number; size: number } | null>(null);
+  const [imageResult, setImageResult] = useState<{
+    blob: Blob;
+    url: string;
+    filename: string;
+    title: string;
+    downloadLabel: string;
+    meta: string;
+  } | null>(null);
 
   const previewTokenRef = useRef(0);
   const previewUrlRef = useRef<string | null>(null);
@@ -399,6 +408,8 @@ export function DocumentScannerTool() {
     setNotice(null);
     setExportError(null);
     setDownloadingImages(null);
+    releaseUrl(imageResult?.url);
+    setImageResult(null);
   };
 
   const beginDraft = async (file: File, mode: ScanTarget) => {
@@ -476,11 +487,6 @@ export function DocumentScannerTool() {
     }
   };
 
-  const downloadResult = () => {
-    if (!result) return;
-    downloadBlob(result.blob, pdfFileName(pages.map((page) => page.name)));
-  };
-
   /** Build the same PDF and show it full-screen without auto-downloading. */
   const openPdfPreview = async () => {
     if (pages.length === 0 || previewingPdf) return;
@@ -529,23 +535,39 @@ export function DocumentScannerTool() {
     const list = pages;
     try {
       const extension = format === "jpeg" ? "jpg" : "png";
+      const label = format === "jpeg" ? "JPG" : "PNG";
       const base = documentBaseName(list.map((page) => page.name)) || "scan";
+      let blob: Blob;
+      let filename: string;
+      let title: string;
+      let downloadLabel: string;
+      let meta: string;
       if (list.length === 1) {
-        const blob = await exportPageAsFormat(list[0].blob, list[0].rotation, format);
-        downloadBlob(blob, `${base}.${extension}`);
-        return;
+        blob = await exportPageAsFormat(list[0].blob, list[0].rotation, format);
+        filename = `${base}.${extension}`;
+        title = `Your ${label} image is ready`;
+        downloadLabel = `Download ${label}`;
+        meta = formatBytes(blob.size);
+      } else {
+        const entries: Array<{ name: string; blob: Blob }> = [];
+        for (let index = 0; index < list.length; index += 1) {
+          const page = list[index];
+          const pageBlob = await exportPageAsFormat(page.blob, page.rotation, format);
+          entries.push({
+            name: safeZipName(`${base}-page-${index + 1}.${extension}`, `page-${index + 1}.${extension}`),
+            blob: pageBlob,
+          });
+        }
+        blob = await createZipBlob(entries);
+        filename = `${base}-${extension}-pages.zip`;
+        title = `ZIP with ${list.length} ${label} images is ready`;
+        downloadLabel = "Download ZIP";
+        meta = `${list.length} pages · ${formatBytes(blob.size)}`;
       }
-      const entries: Array<{ name: string; blob: Blob }> = [];
-      for (let index = 0; index < list.length; index += 1) {
-        const page = list[index];
-        const blob = await exportPageAsFormat(page.blob, page.rotation, format);
-        entries.push({
-          name: safeZipName(`${base}-page-${index + 1}.${extension}`, `page-${index + 1}.${extension}`),
-          blob,
-        });
-      }
-      const zip = await createZipBlob(entries);
-      downloadBlob(zip, `${base}-${extension}-pages.zip`);
+      const url = trackUrl(URL.createObjectURL(blob));
+      releaseUrl(imageResult?.url);
+      setImageResult({ blob, url, filename, title, downloadLabel, meta });
+      downloadBlob(blob, filename);
     } catch (err) {
       setExportError(
         getErrorMessage(
@@ -1074,32 +1096,27 @@ export function DocumentScannerTool() {
           )}
 
           {result && (
-            <div className="mt-5 rounded-2xl border border-ok/30 bg-ok-soft/40 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="inline-flex items-center gap-2 text-sm font-bold text-ink">
-                  <span className="grid h-6 w-6 place-items-center rounded-full bg-ok-soft text-ok">
-                    <Icon name="check" className="h-3.5 w-3.5" />
-                  </span>
-                  Your PDF is ready
-                </h3>
-                <Badge tone="ok">
-                  {result.pageCount} {result.pageCount === 1 ? "page" : "pages"} · {formatBytes(result.size)}
-                </Badge>
-              </div>
-              <div className="mt-3 flex flex-wrap items-center gap-3">
-                <Button size="lg" icon="download" onClick={downloadResult}>
-                  Download PDF
-                </Button>
-                <a
-                  href={result.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-sm font-semibold text-brand underline decoration-brand/30 underline-offset-4 hover:text-brand-deep"
-                >
-                  Open PDF in a new tab
-                </a>
-              </div>
-            </div>
+            <DownloadReady
+              url={result.url}
+              blob={result.blob}
+              filename={pdfFileName(pages.map((page) => page.name))}
+              title="Your PDF is ready"
+              downloadLabel="Download PDF"
+              meta={`${result.pageCount} ${result.pageCount === 1 ? "page" : "pages"} · ${formatBytes(result.size)}`}
+              showOpen
+            />
+          )}
+
+          {imageResult && (
+            <DownloadReady
+              url={imageResult.url}
+              blob={imageResult.blob}
+              filename={imageResult.filename}
+              title={imageResult.title}
+              downloadLabel={imageResult.downloadLabel}
+              meta={imageResult.meta}
+              showOpen
+            />
           )}
         </section>
       )}

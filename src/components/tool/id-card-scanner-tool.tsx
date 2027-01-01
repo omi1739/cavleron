@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Alert, Button, Field, ProgressBar, Segmented, Spinner } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { CameraCapture } from "@/components/tool/camera-capture";
+import { DownloadReady } from "@/components/tool/download-ready";
 import { FileDropzone } from "@/components/tool/file-dropzone";
 import { downloadBlob } from "@/lib/download";
 import { getErrorMessage } from "@/lib/errors";
@@ -287,11 +288,6 @@ export function IdCardScannerTool() {
     }
   };
 
-  const downloadResult = () => {
-    if (!result) return;
-    downloadBlob(result.blob, "id-card.pdf");
-  };
-
   const renderSidePanel = (key: SideKey) => {
     const side = sides[key];
     const copy = SIDE_COPY[key];
@@ -536,32 +532,15 @@ export function IdCardScannerTool() {
         </div>
 
         {result && (
-          <div className="mt-5 rounded-2xl border border-ok/30 bg-ok-soft/40 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="inline-flex items-center gap-2 text-sm font-bold text-ink">
-                <span className="grid h-6 w-6 place-items-center rounded-full bg-ok-soft text-ok">
-                  <Icon name="check" className="h-3.5 w-3.5" />
-                </span>
-                Your ID card PDF is ready
-              </h3>
-              <span className="rounded-full border border-ok/20 bg-ok-soft px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-ok">
-                {result.pageCount} {result.pageCount === 1 ? "page" : "pages"} · {formatBytes(result.size)}
-              </span>
-            </div>
-            <div className="mt-3 flex flex-wrap items-center gap-3">
-              <Button size="lg" icon="download" onClick={downloadResult}>
-                Download PDF
-              </Button>
-              <a
-                href={result.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-sm font-semibold text-brand underline decoration-brand/30 underline-offset-4 hover:text-brand-deep"
-              >
-                Open PDF in a new tab
-              </a>
-            </div>
-          </div>
+          <DownloadReady
+            url={result.url}
+            blob={result.blob}
+            filename="id-card.pdf"
+            title="Your ID card PDF is ready"
+            downloadLabel="Download PDF"
+            meta={`${result.pageCount} ${result.pageCount === 1 ? "page" : "pages"} · ${formatBytes(result.size)}`}
+            showOpen
+          />
         )}
       </section>
     </div>

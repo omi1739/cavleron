@@ -467,7 +467,7 @@ await step("View PDF previews the captured pages as a PDF and downloads it", asy
   );
   const [download] = await Promise.all([
     page.waitForEvent("download", { timeout: 30000 }),
-    preview.getByRole("button", { name: "Download PDF" }).click(),
+    preview.getByRole("link", { name: "Download PDF" }).click(),
   ]);
   const file = path.join(WORK, `preview-${download.suggestedFilename()}`);
   await download.saveAs(file);
@@ -504,7 +504,7 @@ await step("Download as PDF/JPG/PNG save the captured pages straight away", asyn
   assert(pdfBytes.subarray(0, 5).toString("ascii") === "%PDF-", "missing PDF header");
   assert(pdfDownload.suggestedFilename().endsWith(".pdf"), "not a PDF filename");
   await page.getByText("Your PDF is ready").waitFor({ timeout: 60000 });
-  await page.getByRole("button", { name: /^Download PDF$/ }).waitFor({ timeout: 10000 });
+  await page.getByRole("link", { name: /^Download PDF$/ }).waitFor({ timeout: 10000 });
 
   // Multiple images download as one ZIP archive: check both image formats.
   for (const [label, extension] of [

@@ -1,18 +1,31 @@
 import { sanitizeFilename } from "./format";
 
-/** Trigger a browser download for a Blob. Uses a temporary object URL and cleans it up. */
+/**
+ * Trigger a browser download for a Blob.
+ *
+ * The anchor is kept in the DOM (off-screen, not display:none) for a short
+ * while because mobile Safari can silently cancel a blob download if the
+ * anchor is hidden or removed synchronously inside the click.
+ */
 export function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
   anchor.download = sanitizeFilename(filename, "download");
   anchor.rel = "noopener";
-  anchor.style.display = "none";
+  anchor.style.position = "fixed";
+  anchor.style.left = "-9999px";
+  anchor.style.top = "0";
+  anchor.style.width = "1px";
+  anchor.style.height = "1px";
+  anchor.style.opacity = "0.01";
+  anchor.setAttribute("aria-hidden", "true");
   document.body.appendChild(anchor);
   anchor.click();
-  anchor.remove();
-  // Give the browser a moment to start the download before releasing the URL.
-  window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  window.setTimeout(() => {
+    anchor.remove();
+    URL.revokeObjectURL(url);
+  }, 30_000);
 }
 
 export function downloadText(text: string, filename: string, type = "text/plain;charset=utf-8"): void {
@@ -30,5 +43,44 @@ export async function downloadBlobsSequentially(
     if (index < items.length - 1) {
       await new Promise((resolve) => window.setTimeout(resolve, gapMs));
     }
+  }
+}
+
+/** True when this browser can share a real file through the native share sheet. */
+export function canShareFile(blob: Blob, filename: string): boolean {
+  try {
+    if (typeof navigator === "undefined" || typeof File === "undefined") return false;
+    const share = (navigator as Navigator & { canShare?: (data: ShareData) => boolean }).canShare;
+    if (typeof navigator.share !== "function" || typeof share !== "function") return false;
+    const file = new File([blob], sanitizeFilename(filename, "download"), {
+      type: blob.type || "application/octet-stream",
+    });
+    return share.call(navigator, { files: [file] });
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Open the phone's native share/save sheet for a file — lets users save a PDF
+ * to Files/Drive even when a browser blocks blob downloads (e.g. in-app
+ * browsers or standalone PWAs). Returns false when sharing is unavailable or
+ * failed for a reason other than the user closing the sheet.
+ */
+export async function shareFile(blob: Blob, filename: string, title?: string): Promise<boolean> {
+  try {
+    if (typeof navigator === "undefined" || typeof navigator.share !== "function" || typeof File === "undefined") {
+      return false;
+    }
+    const file = new File([blob], sanitizeFilename(filename, "download"), {
+      type: blob.type || "application/octet-stream",
+    });
+    const share = (navigator as Navigator & { canShare?: (data: ShareData) => boolean }).canShare;
+    if (typeof share === "function" && !share.call(navigator, { files: [file] })) return false;
+    await navigator.share({ files: [file], title: title ?? filename });
+    return true;
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") return true;
+    return false;
   }
 }

@@ -1,9 +1,10 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
-import { Alert, Badge, Button, IconButton, ProgressBar, Segmented } from "@/components/ui";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Button, IconButton, ProgressBar, Segmented, Alert } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { FileDropzone } from "@/components/tool/file-dropzone";
+import { DownloadReady } from "@/components/tool/download-ready";
 import { ScanCameraSession } from "@/components/tool/scan-camera-session";
 import { downloadBlob } from "@/lib/download";
 import { getErrorMessage } from "@/lib/errors";
@@ -173,7 +174,30 @@ export function ImagesToPdfTool() {
   const [progress, setProgress] = useState(0);
   const [progressLabel, setProgressLabel] = useState("");
   const [result, setResult] = useState<ExportResult | null>(null);
+  const [resultUrl, setResultUrl] = useState<string | null>(null);
+  const [imageResult, setImageResult] = useState<{
+    blob: Blob;
+    url: string;
+    filename: string;
+    title: string;
+    downloadLabel: string;
+    meta: string;
+  } | null>(null);
   const cancelRef = useRef(false);
+
+  useEffect(() => {
+    if (!result) {
+      setResultUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(result.blob);
+    setResultUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [result]);
+
+  useEffect(() => () => {
+    if (imageResult?.url) URL.revokeObjectURL(imageResult.url);
+  }, [imageResult]);
 
   const signature = useMemo(
     () =>
@@ -328,11 +352,6 @@ export function ImagesToPdfTool() {
     setRunning(false);
   };
 
-  const handleDownload = () => {
-    if (!result) return;
-    downloadBlob(result.blob, items.length === 1 ? "image-to-pdf.pdf" : "images-to-pdf.pdf");
-  };
-
   /** Download every image as JPG or PNG (a ZIP when more than one image). */
   const downloadImages = async (format: "jpeg" | "png") => {
     if (items.length === 0 || downloadingImages || running) return;
@@ -341,27 +360,42 @@ export function ImagesToPdfTool() {
     const list = items;
     try {
       const extension = format === "jpeg" ? "jpg" : "png";
+      const label = format === "jpeg" ? "JPG" : "PNG";
+      let blob: Blob;
+      let filename: string;
+      let title: string;
+      let downloadLabel: string;
+      let meta: string;
       if (list.length === 1) {
         const item = list[0];
-        const blob = await exportPageAsFormat(item.file, item.rotation, format);
-        downloadBlob(blob, `${stripExtension(item.name) || "image"}.${extension}`);
-        return;
+        blob = await exportPageAsFormat(item.file, item.rotation, format);
+        filename = `${stripExtension(item.name) || "image"}.${extension}`;
+        title = `Your ${label} image is ready`;
+        downloadLabel = `Download ${label}`;
+        meta = formatBytes(blob.size);
+      } else {
+        const entries: Array<{ name: string; blob: Blob }> = [];
+        for (let index = 0; index < list.length; index += 1) {
+          const item = list[index];
+          const pageBlob = await exportPageAsFormat(item.file, item.rotation, format);
+          const itemBase = stripExtension(item.name) || `page-${index + 1}`;
+          entries.push({
+            name: safeZipName(
+              `${String(index + 1).padStart(2, "0")}-${itemBase}.${extension}`,
+              `page-${index + 1}.${extension}`,
+            ),
+            blob: pageBlob,
+          });
+        }
+        blob = await createZipBlob(entries);
+        filename = `images-to-pdf-${extension}-pages.zip`;
+        title = `ZIP with ${list.length} ${label} images is ready`;
+        downloadLabel = "Download ZIP";
+        meta = `${list.length} pages · ${formatBytes(blob.size)}`;
       }
-      const entries: Array<{ name: string; blob: Blob }> = [];
-      for (let index = 0; index < list.length; index += 1) {
-        const item = list[index];
-        const blob = await exportPageAsFormat(item.file, item.rotation, format);
-        const itemBase = stripExtension(item.name) || `page-${index + 1}`;
-        entries.push({
-          name: safeZipName(
-            `${String(index + 1).padStart(2, "0")}-${itemBase}.${extension}`,
-            `page-${index + 1}.${extension}`,
-          ),
-          blob,
-        });
-      }
-      const zip = await createZipBlob(entries);
-      downloadBlob(zip, `images-to-pdf-${extension}-pages.zip`);
+      const url = URL.createObjectURL(blob);
+      setImageResult({ blob, url, filename, title, downloadLabel, meta });
+      downloadBlob(blob, filename);
     } catch (err) {
       setError(
         getErrorMessage(
@@ -586,29 +620,36 @@ export function ImagesToPdfTool() {
             </div>
 
             {result && (
-              <div className="animate-fade-up mt-4 rounded-2xl border border-ok/30 bg-ok-soft/40 p-3.5">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="inline-flex items-center gap-2 text-sm font-bold text-ink">
-                    <span className="grid h-6 w-6 place-items-center rounded-full bg-ok-soft text-ok">
-                      <Icon name="check" className="h-3.5 w-3.5" />
-                    </span>
-                    Your PDF is ready
-                  </h3>
-                  <Badge tone="ok">PDF</Badge>
-                </div>
-                <p className="mt-2 text-xs leading-relaxed text-ink-soft">
-                  {result.pageCount} page{result.pageCount === 1 ? "" : "s"} · {formatBytes(result.size)} ·{" "}
-                  {pageSize === "original" ? "image-sized pages" : PAGE_SIZE_LABEL[pageSize]}
-                </p>
+              <div className="mt-4">
                 {resultOutdated && (
-                  <p className="mt-2 text-xs font-medium leading-relaxed text-accent-deep">
-                    Pages changed — create the PDF again.
+                  <p className="mb-2 rounded-xl border border-accent/40 bg-accent-soft px-3 py-2 text-xs font-medium leading-relaxed text-accent-deep">
+                    Pages changed — download the PDF again to include your changes.
                   </p>
                 )}
-                <Button className="mt-3 w-full" icon="download" onClick={handleDownload}>
-                  Download PDF
-                </Button>
+                {resultUrl && (
+                  <DownloadReady
+                    url={resultUrl}
+                    blob={result.blob}
+                    filename={items.length === 1 ? "image-to-pdf.pdf" : "images-to-pdf.pdf"}
+                    title="Your PDF is ready"
+                    downloadLabel="Download PDF"
+                    meta={`${result.pageCount} ${result.pageCount === 1 ? "page" : "pages"} · ${formatBytes(result.size)}`}
+                    showOpen
+                  />
+                )}
               </div>
+            )}
+
+            {imageResult && (
+              <DownloadReady
+                url={imageResult.url}
+                blob={imageResult.blob}
+                filename={imageResult.filename}
+                title={imageResult.title}
+                downloadLabel={imageResult.downloadLabel}
+                meta={imageResult.meta}
+                showOpen
+              />
             )}
           </section>
 

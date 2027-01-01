@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "@/components/icons";
 import { cx } from "@/lib/cx";
-import { downloadBlob } from "@/lib/download";
+import { canShareFile, shareFile } from "@/lib/download";
 import { formatBytes } from "@/lib/format";
 
 export interface PdfPreviewDialogProps {
@@ -29,10 +29,15 @@ export function PdfPreviewDialog({ pdfBlob, filename, pageCount, pages, onClose 
   const [mounted, setMounted] = useState(false);
   const [pageUrls, setPageUrls] = useState<string[]>([]);
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
+  const [shareSupported, setShareSupported] = useState(false);
 
   useEffect(() => {
     setMounted(true);
   }, []);
+
+  useEffect(() => {
+    setShareSupported(canShareFile(pdfBlob, filename));
+  }, [pdfBlob, filename]);
 
   useEffect(() => {
     if (!mounted) return;
@@ -126,14 +131,29 @@ export function PdfPreviewDialog({ pdfBlob, filename, pageCount, pages, onClose 
         }}
       >
         <div className="mx-auto flex max-w-3xl flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => downloadBlob(pdfBlob, filename)}
-            className={cx(BUTTON_BASE, "flex-1 bg-[#1f9d78] px-5 py-2.5 text-white hover:bg-[#178566]")}
-          >
-            <Icon name="download" className="h-4 w-4" />
-            Download PDF
-          </button>
+          {pdfUrl && (
+            <a
+              href={pdfUrl}
+              download={filename}
+              className={cx(BUTTON_BASE, "flex-1 bg-[#178566] px-5 py-2.5 text-white hover:bg-[#116b52]")}
+            >
+              <Icon name="download" className="h-4 w-4" />
+              Download PDF
+            </a>
+          )}
+          {shareSupported && (
+            <button
+              type="button"
+              onClick={() => void shareFile(pdfBlob, filename, "Scanned PDF")}
+              className={cx(
+                BUTTON_BASE,
+                "border border-white/20 bg-white/5 px-4 py-2.5 text-white/85 hover:bg-white/10",
+              )}
+            >
+              <Icon name="save" className="h-4 w-4" />
+              Share / Save
+            </button>
+          )}
           {pdfUrl && (
             <a
               href={pdfUrl}
