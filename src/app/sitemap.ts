@@ -1,6 +1,6 @@
 import type { MetadataRoute } from "next";
 import { siteConfig } from "@/lib/site";
-import { AVAILABLE_TOOLS } from "@/lib/tools";
+import { AVAILABLE_TOOLS, CATEGORIES } from "@/lib/tools";
 
 export const dynamic = "force-static";
 
@@ -20,6 +20,12 @@ export default function sitemap(): MetadataRoute.Sitemap {
       lastModified,
       changeFrequency: page.changeFrequency,
       priority: page.priority,
+    })),
+    ...CATEGORIES.map((category) => ({
+      url: `${siteConfig.url}/${category.id}/`,
+      lastModified,
+      changeFrequency: "weekly" as const,
+      priority: 0.7,
     })),
     ...AVAILABLE_TOOLS.map((tool) => ({
       url: `${siteConfig.url}/${tool.slug}/`,

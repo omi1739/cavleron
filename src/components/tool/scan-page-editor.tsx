@@ -24,7 +24,7 @@ import {
   type PageMarks,
   type SignaturePlacement,
 } from "@/lib/scanner/marks";
-import { detectDocumentQuad, renderScanPage } from "@/lib/scanner/client";
+import { detectPageOutline, renderScanPage } from "@/lib/scanner/client";
 import type { ScanAdjustments, ScanFilter } from "@/lib/scanner/enhance";
 import { insetQuad, isUsableQuad, suggestRotation, type Quad } from "@/lib/scanner/math";
 import {
@@ -32,6 +32,7 @@ import {
   SCAN_MIN_QUAD_AREA,
   SCAN_PAGE_EDGE,
   SCAN_PREVIEW_EDGE,
+  type ScanTarget,
 } from "@/lib/scanner/types";
 import { QuadEditor } from "./quad-editor";
 
@@ -61,6 +62,8 @@ export interface ScanPageEditorProps {
   sourceHeight: number;
   /** Whether the camera session turns landscape shots upright automatically. */
   autoRotate: boolean;
+  /** Detection tuning passed through from the camera session. */
+  target?: ScanTarget;
   onSave: (value: ScanEditorValue) => void;
   /** Discard this shot and go back to the camera to shoot it again. */
   onRetake: () => void;
@@ -123,6 +126,7 @@ export function ScanPageEditor({
   sourceWidth,
   sourceHeight,
   autoRotate,
+  target = "document",
   onSave,
   onRetake,
   onClose,
@@ -176,7 +180,7 @@ export function ScanPageEditor({
     let alive = true;
     void (async () => {
       try {
-        const found = await detectDocumentQuad(file, kind, "document", (value, label) => {
+        const found = await detectPageOutline(file, kind, target, (value, label) => {
           if (!alive) return;
           setDetectProgress(value);
           if (label) setDetectLabel(label);
@@ -434,7 +438,7 @@ export function ScanPageEditor({
     window.addEventListener("pointercancel", onEnd);
   };
 
-  const usable = isUsableQuad(quad, SCAN_MIN_QUAD_AREA.document);
+  const usable = isUsableQuad(quad, SCAN_MIN_QUAD_AREA[target]);
   const filterOption = SCAN_FILTER_OPTIONS.find((option) => option.id === filter);
 
   return (
@@ -514,7 +518,7 @@ export function ScanPageEditor({
               setError(null);
               void (async () => {
                 try {
-                  const found = await detectDocumentQuad(file, kind, "document", (value, label) => {
+                  const found = await detectPageOutline(file, kind, target, (value, label) => {
                     setDetectProgress(value);
                     if (label) setDetectLabel(label);
                   });
@@ -638,8 +642,7 @@ export function ScanPageEditor({
             )}
           </div>
           <p className="mt-2 text-[11px] leading-relaxed text-white/45">
-            The preview is scaled for speed. The saved page keeps your photo&rsquo;s resolution (up to{" "}
-            {SCAN_PAGE_EDGE.toLocaleString()} px on the longest side).
+            Saved at full resolution — up to {SCAN_PAGE_EDGE.toLocaleString()} px on the longest side.
           </p>
           {rotation === 90 && (
             <p className="mt-1.5 inline-flex items-center gap-1.5 rounded-full border border-[#1f9d78]/50 bg-[#1f9d78]/15 px-2.5 py-1 text-[11px] font-semibold text-[#7ee6c6]">
@@ -669,9 +672,7 @@ export function ScanPageEditor({
               placeholder="e.g. Student Toolkit"
               className="mt-1.5 w-full rounded-lg border border-white/15 bg-black/25 px-3 py-2 text-sm text-white outline-none transition placeholder:text-white/35 focus:border-[#1f9d78]"
             />
-            <p className="mt-1 text-[11px] text-white/40">
-              Repeated diagonally across the page. Leave it empty for no watermark.
-            </p>
+            <p className="mt-1 text-[11px] text-white/40">Repeated diagonally. Empty = none.</p>
           </div>
 
           <div className="mt-3 border-t border-white/10 pt-3">
@@ -804,8 +805,7 @@ export function ScanPageEditor({
         <section aria-label="Text recognition" className="rounded-xl border border-white/10 bg-white/5 p-3">
           <h2 className="text-[13px] font-semibold text-white">Recognize text</h2>
           <p className="mt-0.5 text-[11px] leading-relaxed text-white/50">
-            Reads the printed text on this corrected page — English, Bangla or both — with the OCR engine running
-            entirely in this browser.
+            Reads this page in your browser — English, Bangla or both.
           </p>
           <div className="mt-2.5 flex flex-wrap items-center gap-2">
             <div
@@ -981,8 +981,7 @@ export function ScanPageEditor({
                   />
                 </div>
                 <p className="mt-3 text-[11px] leading-relaxed text-white/45">
-                  The first run fetches the language model from this site and caches it in your browser; later runs
-                  start much faster.
+                  First run loads the language model; later runs are quick.
                 </p>
               </div>
             )}
@@ -1020,8 +1019,7 @@ export function ScanPageEditor({
                   className="w-full rounded-xl border border-white/15 bg-white/5 px-3.5 py-3 text-sm leading-relaxed text-white outline-none transition focus:border-[#1f9d78]"
                 />
                 <p className="text-[11px] leading-relaxed text-white/45">
-                  Automatic reading can misread handwriting, blurry photos and decorative fonts — proofread it before
-                  you use it.
+                  Proofread it — OCR can misread handwriting, blur and decorative fonts.
                 </p>
               </>
             )}

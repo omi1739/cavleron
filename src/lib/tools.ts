@@ -67,6 +67,16 @@ export const CATEGORIES: CategoryDefinition[] = [
 export const categoryById = (id: CategoryId): CategoryDefinition =>
   CATEGORIES.find((category) => category.id === id) ?? CATEGORIES[0];
 
+/** Icon shown next to each category in the directory, header menu and category pages. */
+export const CATEGORY_ICON: Record<CategoryId, IconName> = {
+  image: "resize",
+  scanner: "scan",
+  pdf: "merge",
+  student: "cover",
+  design: "poster",
+  utilities: "ocr",
+};
+
 export const RELEASES: Array<{
   number: ReleaseNumber;
   title: string;

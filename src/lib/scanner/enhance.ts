@@ -195,6 +195,45 @@ export function applyGrayscale(image: RgbaImage): void {
   }
 }
 
+/**
+ * Neutralise a colour cast by pulling the image's average colour towards grey
+ * (the grey-world assumption). A page shot under warm or mixed light comes back
+ * looking like paper instead of yellow or blue, which a plain brightness boost
+ * can never fix. `strength` (0–1) limits how much of the cast is removed so
+ * photos keep their own colours.
+ */
+export function applyWhiteBalance(image: RgbaImage, strength = 0.6): void {
+  const amount = clampNumber(strength, 0, 1);
+  if (amount <= 0) return;
+  const { data } = image;
+  const pixels = data.length / 4;
+  if (pixels === 0) return;
+
+  let red = 0;
+  let green = 0;
+  let blue = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    red += data[i];
+    green += data[i + 1];
+    blue += data[i + 2];
+  }
+  red /= pixels;
+  green /= pixels;
+  blue /= pixels;
+
+  const grey = (red + green + blue) / 3;
+  if (grey < 1 || red < 1 || green < 1 || blue < 1) return;
+  const gainRed = 1 + (grey / red - 1) * amount;
+  const gainGreen = 1 + (grey / green - 1) * amount;
+  const gainBlue = 1 + (grey / blue - 1) * amount;
+
+  for (let i = 0; i < data.length; i += 4) {
+    data[i] = data[i] * gainRed;
+    data[i + 1] = data[i + 1] * gainGreen;
+    data[i + 2] = data[i + 2] * gainBlue;
+  }
+}
+
 /** Hard black-and-white using an Otsu threshold. Returns the threshold used. */
 export function applyOtsuThreshold(image: RgbaImage): number {
   const { histogram, total } = buildHistogram(image);
@@ -247,10 +286,15 @@ function runNamedFilter(image: RgbaImage, filter: ScanFilter): void {
     case "original":
       return;
     case "auto":
-      applyShadowRemoval(image, 55);
-      applyLevels(image, 0.005, 0.995);
-      applyContrast(image, 12);
-      applySharpen(image, 20);
+      // Natural but shadow-cleaned: remove the light's colour cast first, even
+      // out uneven lighting, then stretch gently. The old recipe pushed
+      // contrast and sharpening hard, which greyed pages out and crushed their
+      // mid-tones instead of looking like real paper.
+      applyWhiteBalance(image, 0.6);
+      applyShadowRemoval(image, 60);
+      applyLevels(image, 0.01, 0.99);
+      applyContrast(image, 6);
+      applySharpen(image, 15);
       return;
     case "color":
       applyLevels(image, 0.004, 0.996);
@@ -274,10 +318,11 @@ function runNamedFilter(image: RgbaImage, filter: ScanFilter): void {
       applyContrast(image, 45);
       return;
     case "cleanup":
+      applyWhiteBalance(image, 0.6);
       applyShadowRemoval(image, 80);
-      applyLevels(image, 0.02, 0.98);
-      applyContrast(image, 18);
-      applySharpen(image, 25);
+      applyLevels(image, 0.015, 0.985);
+      applyContrast(image, 14);
+      applySharpen(image, 20);
       return;
     default:
       return;

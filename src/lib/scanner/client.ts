@@ -161,6 +161,28 @@ export async function detectDocumentQuad(
   return message.result;
 }
 
+/**
+ * Find the page outline, retrying with the whole-frame "card" search when the
+ * chosen mode comes back empty. The card pass looks for any neat rectangle
+ * anywhere in the photo with a much smaller minimum size, so a page shot at an
+ * odd angle or against a busy background still gets a real outline instead of
+ * silently falling back to a fixed inset the user then has to drag by hand.
+ *
+ * Only used on captured photos — the live viewfinder runs the plain detector
+ * so it stays cheap enough to poll several times a second.
+ */
+export async function detectPageOutline(
+  source: Blob,
+  sourceKind: ImageKind,
+  target: ScanTarget = "document",
+  onProgress?: (value: number, label?: string) => void,
+): Promise<DetectResult> {
+  const first = await detectDocumentQuad(source, sourceKind, target, onProgress);
+  if (first.detected || target === "card") return first;
+  const retry = await detectDocumentQuad(source, sourceKind, "card", onProgress);
+  return retry.detected ? retry : first;
+}
+
 /** Perspective-correct, enhance and encode one scanned page. */
 export async function renderScanPage(
   source: Blob,

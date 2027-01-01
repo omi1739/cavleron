@@ -3,9 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Badge, Button, Field, IconButton, ProgressBar, Segmented, Spinner } from "@/components/ui";
 import { Icon } from "@/components/icons";
-import { CameraCapture } from "@/components/tool/camera-capture";
 import { FileDropzone } from "@/components/tool/file-dropzone";
 import { QuadEditor } from "@/components/tool/quad-editor";
+import { ScanCameraSession } from "@/components/tool/scan-camera-session";
 import { downloadBlob, downloadBlobsSequentially } from "@/lib/download";
 import { cx } from "@/lib/cx";
 import { getErrorMessage } from "@/lib/errors";
@@ -18,7 +18,7 @@ import {
   type PdfOrientationOption,
   type PdfPageSizeOption,
 } from "@/lib/pdf/types";
-import { cancelScanProcessing, detectDocumentQuad, renderScanPage } from "@/lib/scanner/client";
+import { cancelScanProcessing, detectPageOutline, renderScanPage } from "@/lib/scanner/client";
 import type { ScanAdjustments, ScanFilter } from "@/lib/scanner/enhance";
 import { insetQuad, isUsableQuad, type Quad } from "@/lib/scanner/math";
 import {
@@ -177,7 +177,7 @@ export function DocumentScannerTool() {
     setDetectProgress(0);
     setDetectLabel("Opening photo…");
     try {
-      const found = await detectDocumentQuad(item.file, item.kind, mode, (value, label) => {
+      const found = await detectPageOutline(item.file, item.kind, mode, (value, label) => {
         setDetectProgress(value);
         if (label) setDetectLabel(label);
       });
@@ -230,6 +230,43 @@ export function DocumentScannerTool() {
     const [first, ...rest] = accepted;
     setPending(rest);
     void beginDraft(first, target);
+  };
+
+  /**
+   * Pages that come back from the full-screen camera are already detected,
+   * corrected and filtered, so they only need validating and sizing.
+   */
+  const addScannedPages = async (files: File[]) => {
+    const room = MAX_SCAN_PAGES - pages.length;
+    const accepted = files.slice(0, Math.max(0, room));
+    if (accepted.length < files.length) {
+      setError(
+        `A scan session holds up to ${MAX_SCAN_PAGES} pages. ${files.length - accepted.length} could not be added.`,
+      );
+    }
+    for (const file of accepted) {
+      try {
+        const validated = await validateImageFile(file);
+        const info = await inspectImage(file, validated.kind);
+        const url = trackUrl(URL.createObjectURL(file));
+        setPages((list) => [
+          ...list,
+          {
+            id: nextId("page"),
+            name: stripExtension(file.name) || "scan",
+            blob: file,
+            url,
+            width: info.width,
+            height: info.height,
+            rotation: 0,
+            size: file.size,
+          },
+        ]);
+      } catch (err) {
+        setError(getErrorMessage(err, "A scanned page could not be added."));
+      }
+    }
+    setResult(null);
   };
 
   const openNextPending = () => {
@@ -508,9 +545,9 @@ export function DocumentScannerTool() {
               <span className="grid h-12 w-12 place-items-center rounded-xl border border-brand/20 bg-brand-soft text-brand">
                 <Icon name="scan" className="h-5 w-5" />
               </span>
-              <span className="text-[15px] font-semibold text-ink">Use the camera</span>
-              <span className="max-w-md text-xs leading-relaxed text-ink-faint">
-                The camera only turns on after you press Start camera, and never records the microphone.
+              <span className="text-[15px] font-semibold text-ink">Scan with camera</span>
+              <span className="max-w-xs text-xs leading-relaxed text-ink-faint">
+                Full screen, finds the page automatically, single or batch.
               </span>
             </button>
           </div>
@@ -518,29 +555,30 @@ export function DocumentScannerTool() {
           <ul className="mt-4 grid gap-2 text-sm text-ink-soft sm:grid-cols-3">
             <li className="flex items-start gap-2">
               <Icon name="check" className="mt-0.5 h-4 w-4 shrink-0 text-brand" />
-              Edge detection finds the page, and you can drag the corners to fix it
+              Finds the page, corners stay draggable
             </li>
             <li className="flex items-start gap-2">
               <Icon name="check" className="mt-0.5 h-4 w-4 shrink-0 text-brand" />
-              Filters remove shadows and make the text crisp
+              Removes shadows, keeps it looking real
             </li>
             <li className="flex items-start gap-2">
               <Icon name="check" className="mt-0.5 h-4 w-4 shrink-0 text-brand" />
-              Export one tidy PDF, JPGs or PNGs with no watermark
+              PDF, JPG or PNG — no watermark
             </li>
           </ul>
         </section>
       )}
 
       {cameraOpen && !draft && (
-        <CameraCapture
-          captureLabel="Capture page"
-          busy={detecting}
-          onClose={() => setCameraOpen(false)}
-          onCapture={(blob, fileName) => {
+        <ScanCameraSession
+          target={target}
+          defaultFilter={DEFAULT_FILTER[target]}
+          maxShots={Math.max(1, MAX_SCAN_PAGES - pages.length)}
+          onDone={(files) => {
             setCameraOpen(false);
-            addFiles([new File([blob], fileName, { type: "image/jpeg" })]);
+            void addScannedPages(files);
           }}
+          onCancel={() => setCameraOpen(false)}
         />
       )}
 

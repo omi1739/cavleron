@@ -1,9 +1,11 @@
+import { CATEGORIES, CATEGORY_ICON } from "./tools";
+
 export const siteConfig = {
   name: "Student Toolkit",
   tagline: "Free document, PDF & student productivity tools",
   description:
     "Free browser-based tools for students: resize photos and signatures, compress images, convert formats, merge PDFs and create documents. No account, no watermark, no upload.",
-  url: "https://student-toolkit.pages.dev",
+  url: "https://cavleron.pages.dev",
   locale: "en_US",
   language: "en",
 } as const;
@@ -13,6 +15,13 @@ export const NAV_LINKS = [
   { href: "/about/", label: "About" },
   { href: "/privacy/", label: "Privacy" },
 ] as const;
+
+/** One link per tool category — each has its own page, e.g. /pdf/. */
+export const TOOL_CATEGORY_LINKS = CATEGORIES.map((category) => ({
+  href: `/${category.id}/`,
+  label: category.shortName,
+  icon: CATEGORY_ICON[category.id],
+}));
 
 export const FOOTER_TOOL_LINKS = [
   { href: "/document-scanner/", label: "Document Scanner" },

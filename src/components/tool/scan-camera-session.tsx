@@ -6,7 +6,7 @@ import { Spinner } from "@/components/ui";
 import { cx } from "@/lib/cx";
 import { getErrorMessage } from "@/lib/errors";
 import { LIMITS, inspectImage, validateImageFile, type ImageKind } from "@/lib/files";
-import { cancelScanProcessing, detectDocumentQuad, renderScanPage } from "@/lib/scanner/client";
+import { cancelScanProcessing, detectDocumentQuad, detectPageOutline, renderScanPage } from "@/lib/scanner/client";
 import type { ScanAdjustments, ScanFilter } from "@/lib/scanner/enhance";
 import { EMPTY_MARKS, applyPageMarks, type PageMarks } from "@/lib/scanner/marks";
 import {
@@ -16,7 +16,7 @@ import {
   suggestRotation,
   type Quad,
 } from "@/lib/scanner/math";
-import { SCAN_PAGE_EDGE } from "@/lib/scanner/types";
+import { SCAN_PAGE_EDGE, type ScanTarget } from "@/lib/scanner/types";
 import { describeCameraError } from "./camera-capture";
 import { ScanPageEditor, type ScanEditorValue } from "./scan-page-editor";
 
@@ -75,6 +75,12 @@ export interface ScanCameraSessionProps {
   onDone: (files: File[]) => void;
   /** Called when the camera is closed without capturing anything. */
   onCancel: () => void;
+  /** Detection tuning: a receipt or ID card looks for a much smaller outline. */
+  target?: ScanTarget;
+  /** Filter every new shot starts with. */
+  defaultFilter?: ScanFilter;
+  /** How many shots this session may hold — the caller may already have pages. */
+  maxShots?: number;
 }
 
 let idCounter = 0;
@@ -194,7 +200,13 @@ const BUTTON_BASE =
  * The camera is only switched on while this component is mounted, and the
  * microphone is never requested. Nothing leaves the device.
  */
-export function ScanCameraSession({ onDone, onCancel }: ScanCameraSessionProps) {
+export function ScanCameraSession({
+  onDone,
+  onCancel,
+  target = "document",
+  defaultFilter = "auto",
+  maxShots = MAX_SHOTS,
+}: ScanCameraSessionProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -357,7 +369,7 @@ export function ScanCameraSession({ onDone, onCancel }: ScanCameraSessionProps) 
         let detected = false;
         let note: string | null = null;
         try {
-          const found = await detectDocumentQuad(shot.file, shot.kind, "document");
+          const found = await detectPageOutline(shot.file, shot.kind, target);
           quad = found.quad;
           detected = found.detected;
           note = found.warning ?? null;
@@ -398,12 +410,14 @@ export function ScanCameraSession({ onDone, onCancel }: ScanCameraSessionProps) 
     } finally {
       pumpingRef.current = false;
     }
-  }, [updateShot]);
+  }, [updateShot, target]);
 
   const addShot = useCallback(
     (file: File, kind: ImageKind, queue: boolean, width: number, height: number) => {
-      if (shotsRef.current.length >= MAX_SHOTS) {
-        setNotice(`One PDF can hold up to ${MAX_SHOTS} images. Create your PDF, then start a new scan for more pages.`);
+      if (shotsRef.current.length >= maxShots) {
+        setNotice(
+          `This document holds up to ${maxShots} pages. Create your PDF first, then start a new scan for more.`,
+        );
         return null;
       }
       const shot: Shot = {
@@ -417,7 +431,7 @@ export function ScanCameraSession({ onDone, onCancel }: ScanCameraSessionProps) 
         checked: false,
         detected: false,
         note: null,
-        filter: "auto",
+        filter: defaultFilter,
         adjust: {},
         marks: EMPTY_MARKS,
         status: queue ? "processing" : "ready",
@@ -430,7 +444,7 @@ export function ScanCameraSession({ onDone, onCancel }: ScanCameraSessionProps) 
       }
       return shot;
     },
-    [commitShots, pump],
+    [commitShots, pump, maxShots, defaultFilter],
   );
 
   const removeShot = useCallback(
@@ -601,7 +615,7 @@ export function ScanCameraSession({ onDone, onCancel }: ScanCameraSessionProps) 
       try {
         const frame = await grabFrame(video, LIVE_FRAME_EDGE);
         if (!frame) return;
-        const found = await detectDocumentQuad(frame, "jpeg", "document");
+        const found = await detectDocumentQuad(frame, "jpeg", target);
         if (!alive) return;
 
         setLiveQuad(found.quad);
@@ -644,7 +658,7 @@ export function ScanCameraSession({ onDone, onCancel }: ScanCameraSessionProps) 
       alive = false;
       window.clearTimeout(timerId);
     };
-  }, [cameraState]);
+  }, [cameraState, target]);
 
   /* ─────────────────────────── auto flash ─────────────────────────── */
 
@@ -745,13 +759,13 @@ export function ScanCameraSession({ onDone, onCancel }: ScanCameraSessionProps) 
   const settled = steady >= STABLE_FRAMES;
   const statusPill = (() => {
     if (cameraState !== "live") return null;
-    if (!liveDetected) return { text: "Point the camera at the whole page", tone: "idle" as const };
+    if (!liveDetected) return { text: "Point at the page", tone: "idle" as const };
     if (mode === "auto") {
       return settled
-        ? { text: "Hold steady — capturing…", tone: "ready" as const }
-        : { text: "Page found — hold steady", tone: "found" as const };
+        ? { text: "Capturing…", tone: "ready" as const }
+        : { text: "Hold steady", tone: "found" as const };
     }
-    return { text: "Page found — drag the corners after you shoot", tone: "found" as const };
+    return { text: "Page found", tone: "found" as const };
   })();
 
   const strip = shots.map((shot, index) => {
@@ -1124,10 +1138,10 @@ export function ScanCameraSession({ onDone, onCancel }: ScanCameraSessionProps) 
 
           <p className="mt-2.5 text-center text-[11px] leading-relaxed text-white/50">
             {mode === "single"
-              ? "Single mode — one photo at a time, adjust it before it is saved"
+              ? "One photo at a time"
               : mode === "batch"
-                ? "Batch mode — keep shooting, every photo is cropped and cleaned up"
-                : "Auto mode — hold the page steady and the shutter fires by itself"}
+                ? "Keep shooting — each page is cleaned up"
+                : "Hold steady, it shoots for you"}
           </p>
         </div>
       </div>
@@ -1150,6 +1164,7 @@ export function ScanCameraSession({ onDone, onCancel }: ScanCameraSessionProps) 
           sourceWidth={editing.width}
           sourceHeight={editing.height}
           autoRotate={autoRotate}
+          target={target}
           onSave={(value) => void saveEdit(editing, value)}
           onRetake={() => {
             removeShot(editing.id);

@@ -31,7 +31,7 @@ function detectSuspiciousScheme(value: string): string | null {
 
 export function QrCodeTool() {
   const [mode, setMode] = useState<QrMode>("text");
-  const [text, setText] = useState("https://student-toolkit.pages.dev");
+  const [text, setText] = useState("https://cavleron.pages.dev");
   const [wifiSsid, setWifiSsid] = useState("");
   const [wifiPassword, setWifiPassword] = useState("");
   const [wifiAuth, setWifiAuth] = useState<"WPA" | "WEP" | "nopass">("WPA");

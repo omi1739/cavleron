@@ -27,11 +27,10 @@ type MarginChoice = "none" | "small" | "medium" | "large";
 const MARGIN_MM: Record<MarginChoice, number> = { none: 0, small: 8, medium: 14, large: 20 };
 
 const QUALITY_HINT: Record<PdfImageQuality, string> = {
-  original:
-    "Keeps JPG and PNG images as they are (no re-compression). WebP images and rotated images are re-saved so they embed correctly. Best quality, largest file.",
-  high: "Up to 2400 px on the long edge, saved as JPG. Good for printing and for scanned pages with fine text.",
-  medium: "Up to 1600 px on the long edge, saved as JPG. A balanced choice for most assignments and forms.",
-  low: "Up to 1100 px on the long edge, saved as JPG. Smallest file — best for quick sharing, not for fine print.",
+  original: "No re-compression. Largest file.",
+  high: "Up to 2400 px, saved as JPG. Best for printing.",
+  medium: "Up to 1600 px, saved as JPG. Good for sharing.",
+  low: "Up to 1100 px, saved as JPG. Smallest file.",
 };
 
 interface SourceItem {
@@ -369,9 +368,8 @@ export function ImagesToPdfTool() {
                 <Icon name="scan" className="h-5 w-5" />
               </span>
               <span className="text-[15px] font-semibold text-ink">Scan with camera</span>
-              <span className="max-w-md text-xs leading-relaxed text-ink-soft">
-                Open the camera, shoot one page or a whole batch, and every photo is cropped and cleaned up before it
-                becomes a page.
+              <span className="max-w-xs text-xs leading-relaxed text-ink-soft">
+                Full-screen camera — one page, a batch, or hands-free Auto.
               </span>
             </button>
             <FileDropzone
@@ -424,8 +422,8 @@ export function ImagesToPdfTool() {
               />
               <p className="mt-2 text-xs leading-relaxed text-ink-faint">
                 {pageSize === "original"
-                  ? "Each page matches its image at 96 DPI (plus margins). Good when images already have the right proportions."
-                  : `${PAGE_SIZE_LABEL[pageSize]} pages, with each image scaled to fit inside the margins and centred. No cropping.`}
+                  ? "Matches each image at 96 DPI."
+                  : `${PAGE_SIZE_LABEL[pageSize]}, image centred inside the margins.`}
               </p>
             </div>
 
@@ -444,8 +442,8 @@ export function ImagesToPdfTool() {
               />
               <p className="mt-2 text-xs leading-relaxed text-ink-faint">
                 {orientation === "auto"
-                  ? "Each page turns to match its image: portrait for tall images, landscape for wide ones."
-                  : `Every page is ${orientation}. Images that face the other way are centred with extra space around them.`}
+                  ? "Portrait for tall images, landscape for wide ones."
+                  : `Every page is ${orientation}.`}
               </p>
             </div>
 
@@ -464,9 +462,7 @@ export function ImagesToPdfTool() {
                 ]}
               />
               <p className="mt-2 text-xs leading-relaxed text-ink-faint">
-                {margin === "none"
-                  ? "No margins — images fill the printable area, keeping their proportions."
-                  : `${MARGIN_MM[margin]} mm of white space on every side.`}
+                {margin === "none" ? "No white space." : `${MARGIN_MM[margin]} mm on every side.`}
               </p>
             </div>
 
@@ -487,7 +483,7 @@ export function ImagesToPdfTool() {
               <p className="mt-2 text-xs leading-relaxed text-ink-faint">{QUALITY_HINT[quality]}</p>
               {quality !== "original" && (
                 <p className="mt-1 text-xs leading-relaxed text-accent-deep">
-                  High, Medium and Low save images as JPG, so transparent areas become white.
+                  Saved as JPG, so transparent areas become white.
                 </p>
               )}
             </div>
@@ -535,7 +531,7 @@ export function ImagesToPdfTool() {
                 </p>
                 {resultOutdated && (
                   <p className="mt-2 text-xs font-medium leading-relaxed text-accent-deep">
-                    The pages or settings changed after this PDF was made. Create it again to apply the changes.
+                    Pages changed — create the PDF again.
                   </p>
                 )}
                 <Button className="mt-3 w-full" icon="download" onClick={handleDownload}>
@@ -601,8 +597,8 @@ export function ImagesToPdfTool() {
             </div>
 
             <p className="text-xs leading-relaxed text-ink-faint">
-              Images appear in this order, one per page. Use the arrows to reorder, the circular arrows to rotate a
-              page, and the bin to remove it. Everything is processed on this device.
+              One image per page. Arrows reorder, circular arrows rotate, the bin removes. Everything runs on this
+              device.
             </p>
           </section>
         </div>

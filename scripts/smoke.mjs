@@ -11,7 +11,7 @@
  *   CHROME_PATH="C:/path/to/chrome.exe" npm run smoke
  */
 import { createServer } from "node:http";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -25,6 +25,15 @@ const OUT = path.join(ROOT, "out");
 const WORK = path.join(tmpdir(), "student-toolkit-smoke");
 const FIX = path.join(WORK, "fixtures");
 const DL = path.join(WORK, "downloads");
+
+/** Canonical origin, read from the app so the checks can never drift from it. */
+const SITE_URL = /url:\s*"(https:\/\/[^"]+)"/.exec(
+  readFileSync(path.join(ROOT, "src", "lib", "site.ts"), "utf8"),
+)?.[1];
+if (!SITE_URL) {
+  console.error("Could not read siteConfig.url from src/lib/site.ts");
+  process.exit(1);
+}
 
 if (!existsSync(path.join(OUT, "index.html"))) {
   console.error("No export found in out/. Run `npm run build` first.");
@@ -714,8 +723,25 @@ await step("Home, legal pages, SEO files and brand assets respond", async () => 
       `/${slug}/ is missing structured data`,
     );
     const canonical = await page.locator('link[rel="canonical"]').getAttribute("href");
-    assert(canonical === `https://student-toolkit.pages.dev/${slug}/`, `unexpected canonical for /${slug}/: ${canonical}`);
+    assert(canonical === `${SITE_URL}/${slug}/`, `unexpected canonical for /${slug}/: ${canonical}`);
   }
+
+  // One page per tool category, added so every tool is a click away.
+  const categoryIds = ["image", "scanner", "pdf", "student", "design", "utilities"];
+  for (const category of categoryIds) {
+    const response = await page.goto(`${BASE}/${category}/`, { waitUntil: "domcontentloaded" });
+    assert(response.status() === 200, `/${category}/ returned ${response.status()}`);
+    assert((await page.locator("h1").count()) === 1, `/${category}/ should have one h1`);
+    const listed = await page
+      .locator('section[aria-label="Tools in this category"] a[href$="/"]')
+      .count();
+    assert(listed >= 1, `/${category}/ should list its tools, found ${listed}`);
+    const canonical = await page.locator('link[rel="canonical"]').getAttribute("href");
+    assert(canonical === `${SITE_URL}/${category}/`, `unexpected canonical for /${category}/: ${canonical}`);
+  }
+  // An unknown category is a 404, not a blank page.
+  const unknownCategory = await page.request.get(`${BASE}/not-a-category/`);
+  assert(unknownCategory.status() === 404, `unknown category should be 404, got ${unknownCategory.status()}`);
   tracker.assertClean("static pages");
 });
 
@@ -728,6 +754,10 @@ await step("Client-side navigation loads prefetched payloads without 404s", asyn
   });
   await page.goto(`${BASE}/`, { waitUntil: "load" });
   await page.waitForTimeout(600);
+  // The header's Tools menu reaches every category page.
+  await page.getByRole("button", { name: /^Tools$/ }).click();
+  await page.locator('a[href="/pdf/"]').first().waitFor({ state: "visible", timeout: 5000 });
+  await page.keyboard.press("Escape");
   await page.locator('a[href="/photo-resizer/"]').first().click();
   await page.waitForURL("**/photo-resizer/", { timeout: 10000 });
   await page.locator('input[type="file"]').first().waitFor({ state: "attached", timeout: 15000 });

@@ -1,23 +1,15 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Icon, type IconName } from "@/components/icons";
+import { Icon } from "@/components/icons";
 import { ToolCard } from "@/components/tool-card";
 import {
   AVAILABLE_TOOLS,
   CATEGORIES,
+  CATEGORY_ICON,
   categoryById,
   type CategoryId,
 } from "@/lib/tools";
-
-const CATEGORY_ICON: Record<CategoryId, IconName> = {
-  image: "resize",
-  scanner: "scan",
-  pdf: "merge",
-  student: "cover",
-  design: "poster",
-  utilities: "ocr",
-};
 
 export function ToolDirectory() {
   const [query, setQuery] = useState("");

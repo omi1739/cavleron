@@ -57,7 +57,7 @@ export type ScannerWorkerResponse =
 
 export const SCAN_FILTER_OPTIONS: Array<{ id: ScanFilter; label: string; hint: string }> = [
   { id: "original", label: "Original", hint: "No changes — keep the photo as it is." },
-  { id: "auto", label: "Auto-enhance", hint: "Balances the lighting, whitens the paper and sharpens text slightly." },
+  { id: "auto", label: "Auto-enhance", hint: "Takes out the light's colour cast and shadows, whitens the paper and keeps text crisp — the natural look." },
   { id: "color", label: "Colour", hint: "Keeps colour, stretches contrast and lifts saturation a little." },
   { id: "grayscale", label: "Grayscale", hint: "Removes colour and evens out the paper tone." },
   { id: "bw", label: "Black & white", hint: "Hard black text on white paper — best for plain text documents." },

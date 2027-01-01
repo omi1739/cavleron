@@ -42,6 +42,12 @@ export function ToolPage({
   const category = categoryById(tool.category);
   const related = relatedTools(slug, 4);
 
+  // Keep the page short: three steps and two answers on screen, the rest one
+  // tap away. Every FAQ still goes into the JSON-LD below for search engines.
+  const visibleSteps = steps.slice(0, 3);
+  const leadingFaqs = faqs.slice(0, 2);
+  const extraFaqs = faqs.slice(2);
+
   const breadcrumbs = [
     { name: "Home", path: "/" },
     { name: category.shortName, path: "/#tools" },
@@ -107,7 +113,7 @@ export function ToolPage({
               How to use {tool.name}
             </h2>
             <ol className="mt-5 space-y-5">
-              {steps.map((step, index) => (
+              {visibleSteps.map((step, index) => (
                 <li key={step.title} className="flex gap-4">
                   <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full border border-brand/25 bg-brand-soft font-mono text-xs font-semibold text-brand-deep">
                     {index + 1}
@@ -153,7 +159,7 @@ export function ToolPage({
               {tool.name} FAQ
             </h2>
             <div className="mt-5 divide-y divide-line overflow-hidden rounded border border-line bg-card">
-              {faqs.map((faq) => (
+              {leadingFaqs.map((faq) => (
                 <details key={faq.question} className="group px-4 py-3.5 sm:px-5">
                   <summary className="flex list-none items-center justify-between gap-4 rounded text-[14px] font-bold text-ink">
                     {faq.question}
@@ -166,6 +172,25 @@ export function ToolPage({
                 </details>
               ))}
             </div>
+            {extraFaqs.length > 0 && (
+              <details className="group mt-3 rounded border border-line bg-card px-4 py-3 sm:px-5">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-sm font-bold text-ink">
+                  More questions ({extraFaqs.length})
+                  <Icon
+                    name="chevronDown"
+                    className="h-4 w-4 shrink-0 text-ink-faint transition-transform group-open:rotate-180"
+                  />
+                </summary>
+                <div className="mt-3 divide-y divide-line border-t border-line">
+                  {extraFaqs.map((faq) => (
+                    <div key={faq.question} className="py-3">
+                      <p className="text-[14px] font-bold text-ink">{faq.question}</p>
+                      <p className="mt-1.5 max-w-3xl text-sm leading-relaxed text-ink-soft">{faq.answer}</p>
+                    </div>
+                  ))}
+                </div>
+              </details>
+            )}
           </section>
         )}
 
