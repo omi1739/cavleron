@@ -39,7 +39,7 @@ const steps = [
   },
   {
     title: "Create and download the PDF",
-    body: "Press Create PDF and wait for the progress bar. When it finishes you will see the page count and file size. If you change anything afterwards, the tool reminds you to create the PDF again before downloading.",
+    body: "Press Download as PDF and wait for the progress bar. The PDF is saved automatically and you will see the page count and file size. You can also press Download as JPG or Download as PNG to save the pages as images (several pages are bundled into one ZIP).",
   },
 ];
 

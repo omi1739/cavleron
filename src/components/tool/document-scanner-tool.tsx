@@ -6,10 +6,11 @@ import { Icon } from "@/components/icons";
 import { FileDropzone } from "@/components/tool/file-dropzone";
 import { PdfPreviewDialog } from "@/components/tool/pdf-preview-dialog";
 import { ScanCameraSession } from "@/components/tool/scan-camera-session";
-import { downloadBlob, downloadBlobsSequentially } from "@/lib/download";
+import { downloadBlob } from "@/lib/download";
 import { cx } from "@/lib/cx";
 import { getErrorMessage } from "@/lib/errors";
 import { IMAGE_LABEL, LIMITS, inspectImage, validateImageFile, type ImageKind } from "@/lib/files";
+import { exportPageAsFormat } from "@/lib/image/export-page";
 import { formatBytes, formatDimension, stripExtension } from "@/lib/format";
 import { cancelPdfProcessing, createPdfFromImages } from "@/lib/pdf/client";
 import {
@@ -21,6 +22,7 @@ import {
 import { cancelScanProcessing, detectDocumentQuad, renderScanPage } from "@/lib/scanner/client";
 import type { ScanAdjustments, ScanFilter } from "@/lib/scanner/enhance";
 import { insetQuad, isUsableQuad, type Quad } from "@/lib/scanner/math";
+import { createZipBlob, safeZipName } from "@/lib/zip";
 import {
   MAX_SCAN_PAGES,
   SCAN_FILTER_OPTIONS,
@@ -55,6 +57,8 @@ interface Draft {
 interface PageItem {
   id: string;
   name: string;
+  /** Actual image kind of `blob`, so PDF export never mislabels a PNG as JPEG. */
+  kind: ImageKind;
   blob: Blob;
   url: string;
   width: number;
@@ -74,44 +78,20 @@ function isCancelled(error: unknown): boolean {
   return Boolean(error && typeof error === "object" && (error as { code?: string }).code === "cancelled");
 }
 
-/** Rotate a scanned page and encode it as JPG or PNG for a direct download. */
-async function exportPageBlob(blob: Blob, degrees: number, format: "jpeg" | "png"): Promise<Blob> {
-  const rotation = (((Math.round(degrees / 90) * 90) % 360) + 360) % 360;
-  const bitmap = await createImageBitmap(blob);
-  try {
-    const swapped = rotation === 90 || rotation === 270;
-    const canvas = document.createElement("canvas");
-    canvas.width = swapped ? bitmap.height : bitmap.width;
-    canvas.height = swapped ? bitmap.width : bitmap.height;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return blob;
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.translate(canvas.width / 2, canvas.height / 2);
-    ctx.rotate((rotation * Math.PI) / 180);
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(bitmap, -bitmap.width / 2, -bitmap.height / 2);
-    const mime = format === "jpeg" ? "image/jpeg" : "image/png";
-    return await new Promise<Blob>((resolve) => {
-      canvas.toBlob((result) => resolve(result ?? blob), mime, format === "jpeg" ? 0.96 : undefined);
-    });
-  } finally {
-    bitmap.close();
-  }
-}
-
 let idCounter = 0;
 function nextId(prefix: string): string {
   idCounter += 1;
   return `${prefix}-${Date.now().toString(36)}-${idCounter}`;
 }
 
-/** `invoice-and-2-more.pdf` for multi-page documents, `invoice.pdf` for one page. */
-function pdfFileName(names: string[]): string {
+/** `invoice-and-2-more` for multi-page documents, `invoice` for one page. */
+function documentBaseName(names: string[]): string {
   const first = names[0]?.trim() || "document";
-  const base = names.length > 1 ? `${first}-and-${names.length - 1}-more` : first;
-  return `${base || "scan"}.pdf`;
+  return names.length > 1 ? `${first}-and-${names.length - 1}-more` : first;
+}
+
+function pdfFileName(names: string[]): string {
+  return `${documentBaseName(names) || "scan"}.pdf`;
 }
 
 export function DocumentScannerTool() {
@@ -137,15 +117,18 @@ export function DocumentScannerTool() {
   const [orientation, setOrientation] = useState<PdfOrientationOption>("auto");
   const [margin, setMargin] = useState(10);
   const [quality, setQuality] = useState<PdfImageQuality>("high");
-  const [imageFormat, setImageFormat] = useState<"jpeg" | "png">("jpeg");
   const [exporting, setExporting] = useState(false);
+  const [downloadingImages, setDownloadingImages] = useState<"jpeg" | "png" | null>(null);
   const [exportProgress, setExportProgress] = useState(0);
   const [exportLabel, setExportLabel] = useState<string | undefined>(undefined);
   const [exportError, setExportError] = useState<string | null>(null);
   const [previewingPdf, setPreviewingPdf] = useState(false);
-  const [pdfPreview, setPdfPreview] = useState<{ blob: Blob; filename: string; pageCount: number } | null>(
-    null,
-  );
+  const [pdfPreview, setPdfPreview] = useState<{
+    blob: Blob;
+    filename: string;
+    pageCount: number;
+    pages: Blob[];
+  } | null>(null);
   const [result, setResult] = useState<{ blob: Blob; url: string; pageCount: number; size: number } | null>(null);
 
   const previewTokenRef = useRef(0);
@@ -265,6 +248,7 @@ export function DocumentScannerTool() {
           {
             id: nextId("page"),
             name: stripExtension(file.name) || "scan",
+            kind: validated.kind,
             blob: file,
             url,
             width: info.width,
@@ -355,6 +339,7 @@ export function DocumentScannerTool() {
         {
           id: nextId("page"),
           name,
+          kind: "jpeg",
           blob: page.blob,
           url,
           width: page.width,
@@ -412,6 +397,8 @@ export function DocumentScannerTool() {
     setResult(null);
     setError(null);
     setNotice(null);
+    setExportError(null);
+    setDownloadingImages(null);
   };
 
   const beginDraft = async (file: File, mode: ScanTarget) => {
@@ -454,7 +441,7 @@ export function DocumentScannerTool() {
         list.map(async (page) => ({
           id: page.id,
           bytes: await page.blob.arrayBuffer(),
-          kind: "jpeg" as ImageKind,
+          kind: page.kind,
           width: page.width,
           height: page.height,
           rotation: page.rotation,
@@ -505,7 +492,7 @@ export function DocumentScannerTool() {
         list.map(async (page) => ({
           id: page.id,
           bytes: await page.blob.arrayBuffer(),
-          kind: "jpeg" as ImageKind,
+          kind: page.kind,
           width: page.width,
           height: page.height,
           rotation: page.rotation,
@@ -521,6 +508,7 @@ export function DocumentScannerTool() {
         blob: pdf.blob,
         filename: pdfFileName(list.map((page) => page.name)),
         pageCount: pdf.pageCount,
+        pages: list.map((page) => page.blob),
       });
     } catch (err) {
       if (!isCancelled(err)) {
@@ -533,20 +521,40 @@ export function DocumentScannerTool() {
     }
   };
 
-  const downloadPages = async () => {
-    if (pages.length === 0) return;
-    setError(null);
+  /** Download every page as JPG or PNG (a ZIP when there is more than one page). */
+  const downloadImages = async (format: "jpeg" | "png") => {
+    if (pages.length === 0 || downloadingImages) return;
+    setExportError(null);
+    setDownloadingImages(format);
+    const list = pages;
     try {
-      const items: Array<{ blob: Blob; filename: string }> = [];
-      for (let index = 0; index < pages.length; index += 1) {
-        const page = pages[index];
-        const blob = await exportPageBlob(page.blob, page.rotation, imageFormat);
-        const extension = imageFormat === "jpeg" ? "jpg" : "png";
-        items.push({ blob, filename: `${page.name || "scan"}-page-${index + 1}.${extension}` });
+      const extension = format === "jpeg" ? "jpg" : "png";
+      const base = documentBaseName(list.map((page) => page.name)) || "scan";
+      if (list.length === 1) {
+        const blob = await exportPageAsFormat(list[0].blob, list[0].rotation, format);
+        downloadBlob(blob, `${base}.${extension}`);
+        return;
       }
-      await downloadBlobsSequentially(items);
-    } catch (error) {
-      setError(getErrorMessage(error, "The page images could not be prepared for download."));
+      const entries: Array<{ name: string; blob: Blob }> = [];
+      for (let index = 0; index < list.length; index += 1) {
+        const page = list[index];
+        const blob = await exportPageAsFormat(page.blob, page.rotation, format);
+        entries.push({
+          name: safeZipName(`${base}-page-${index + 1}.${extension}`, `page-${index + 1}.${extension}`),
+          blob,
+        });
+      }
+      const zip = await createZipBlob(entries);
+      downloadBlob(zip, `${base}-${extension}-pages.zip`);
+    } catch (err) {
+      setExportError(
+        getErrorMessage(
+          err,
+          `The ${format === "jpeg" ? "JPG" : "PNG"} pages could not be prepared for download. Please try again.`,
+        ),
+      );
+    } finally {
+      setDownloadingImages(null);
     }
   };
 
@@ -1022,8 +1030,24 @@ export function DocumentScannerTool() {
               </div>
             ) : (
               <>
-                <Button size="lg" icon="file" onClick={() => void createPdf()}>
-                  Create PDF ({pages.length} {pages.length === 1 ? "page" : "pages"})
+                <Button size="lg" icon="download" onClick={() => void createPdf()}>
+                  Download as PDF
+                </Button>
+                <Button
+                  variant="secondary"
+                  icon="image"
+                  disabled={downloadingImages !== null}
+                  onClick={() => void downloadImages("jpeg")}
+                >
+                  {downloadingImages === "jpeg" ? "Preparing JPG…" : "Download as JPG"}
+                </Button>
+                <Button
+                  variant="secondary"
+                  icon="image"
+                  disabled={downloadingImages !== null}
+                  onClick={() => void downloadImages("png")}
+                >
+                  {downloadingImages === "png" ? "Preparing PNG…" : "Download as PNG"}
                 </Button>
                 <Button
                   variant="secondary"
@@ -1033,22 +1057,12 @@ export function DocumentScannerTool() {
                 >
                   {previewingPdf ? "Preparing preview…" : "Preview PDF"}
                 </Button>
-                <Button variant="secondary" icon="download" onClick={() => void downloadPages()}>
-                  Download pages as {imageFormat === "jpeg" ? "JPG" : "PNG"}
-                </Button>
-                <Segmented
-                  ariaLabel="Page image format"
-                  size="sm"
-                  value={imageFormat}
-                  onChange={(value) => setImageFormat(value)}
-                  options={[
-                    { value: "jpeg", label: "JPG" },
-                    { value: "png", label: "PNG" },
-                  ]}
-                />
               </>
             )}
           </div>
+          <p className="mt-2 text-[11px] leading-relaxed text-ink-faint">
+            JPG and PNG downloads save one page as a single image; multiple pages are bundled into one ZIP.
+          </p>
 
           {exportError && (
             <p
@@ -1092,9 +1106,10 @@ export function DocumentScannerTool() {
 
       {pdfPreview && (
         <PdfPreviewDialog
-          blob={pdfPreview.blob}
+          pdfBlob={pdfPreview.blob}
           filename={pdfPreview.filename}
           pageCount={pdfPreview.pageCount}
+          pages={pdfPreview.pages}
           onClose={() => setPdfPreview(null)}
         />
       )}

@@ -1,19 +1,19 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "@/components/icons";
-import { Spinner } from "@/components/ui";
 import { cx } from "@/lib/cx";
 import { downloadBlob } from "@/lib/download";
 import { formatBytes } from "@/lib/format";
-import { describePdfOpenError, loadPdfJs } from "@/lib/pdf/pdfjs";
-import { canvasToBlob, releaseCanvas, renderPdfPageToCanvas } from "@/lib/pdf/render";
 
 export interface PdfPreviewDialogProps {
-  blob: Blob;
+  /** The real PDF file that Download / Open in new tab use. */
+  pdfBlob: Blob;
   filename: string;
   pageCount: number;
+  /** The scanned page images placed in the PDF, in page order. */
+  pages: Blob[];
   onClose: () => void;
 }
 
@@ -21,19 +21,14 @@ const BUTTON_BASE =
   "inline-flex select-none items-center justify-center gap-2 rounded-full px-4 text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 disabled:pointer-events-none disabled:opacity-55";
 
 /**
- * Full-screen "see it as a PDF" viewer for captured scan pages. The real PDF
- * that will be downloaded is rendered page by page with PDF.js, so what you
- * see is exactly the file you get. Works on phones where embedded PDF frames
- * are unreliable, and keeps Download / Open in new tab one tap away.
+ * Full-screen "see it as a PDF" viewer for captured scan pages. The page
+ * images are shown directly (fast and reliable on every phone browser), while
+ * Download / Open in new tab use the real generated PDF blob.
  */
-export function PdfPreviewDialog({ blob, filename, pageCount, onClose }: PdfPreviewDialogProps) {
+export function PdfPreviewDialog({ pdfBlob, filename, pageCount, pages, onClose }: PdfPreviewDialogProps) {
   const [mounted, setMounted] = useState(false);
-  const [pages, setPages] = useState<string[]>([]);
-  const [rendering, setRendering] = useState(true);
-  const [progress, setProgress] = useState(0);
-  const [error, setError] = useState<string | null>(null);
+  const [pageUrls, setPageUrls] = useState<string[]>([]);
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
-  const urlsRef = useRef<string[]>([]);
 
   useEffect(() => {
     setMounted(true);
@@ -58,70 +53,15 @@ export function PdfPreviewDialog({ blob, filename, pageCount, onClose }: PdfPrev
 
   useEffect(() => {
     if (!mounted) return;
-    let alive = true;
-    const objectUrl = URL.createObjectURL(blob);
-    setPdfUrl(objectUrl);
-    setPages([]);
-    setRendering(true);
-    setProgress(0);
-    setError(null);
-    urlsRef.current = [];
-    let loadedTask: { destroy: () => Promise<void> } | null = null;
-    const renderedUrls: string[] = [];
-    urlsRef.current = renderedUrls;
-
-    void (async () => {
-      try {
-        const pdfjs = await loadPdfJs();
-        const bytes = new Uint8Array(await blob.arrayBuffer());
-        if (!alive) return;
-        const loadingTask = pdfjs.getDocument({ data: bytes });
-        loadedTask = loadingTask;
-        const pdfDocument = await loadingTask.promise;
-        if (!alive) return;
-        const total = pdfDocument.numPages;
-        for (let index = 0; index < total; index += 1) {
-          if (!alive) break;
-          setProgress(Math.round((index / Math.max(1, total)) * 100));
-          const page = await pdfDocument.getPage(index + 1);
-          try {
-            const canvas = await renderPdfPageToCanvas(page, {
-              dpi: 96,
-              whiteBackground: true,
-            });
-            try {
-              const pageBlob = await canvasToBlob(canvas, "image/jpeg", 0.9);
-              if (!alive) break;
-              const pageUrl = URL.createObjectURL(pageBlob);
-              renderedUrls.push(pageUrl);
-              if (alive) setPages((current) => [...current, pageUrl]);
-            } finally {
-              releaseCanvas(canvas);
-            }
-          } finally {
-            page.cleanup();
-          }
-        }
-        if (alive) {
-          setProgress(100);
-          setRendering(false);
-        }
-      } catch (err) {
-        if (!alive) return;
-        setError(describePdfOpenError(err, filename || "the PDF"));
-        setRendering(false);
-      } finally {
-        if (loadedTask) await loadedTask.destroy().catch(() => undefined);
-      }
-    })();
-
+    const imageUrls = pages.map((page) => URL.createObjectURL(page));
+    const documentUrl = URL.createObjectURL(pdfBlob);
+    setPageUrls(imageUrls);
+    setPdfUrl(documentUrl);
     return () => {
-      alive = false;
-      URL.revokeObjectURL(objectUrl);
-      for (const url of renderedUrls) URL.revokeObjectURL(url);
-      urlsRef.current = [];
+      for (const url of imageUrls) URL.revokeObjectURL(url);
+      URL.revokeObjectURL(documentUrl);
     };
-  }, [mounted, blob, filename]);
+  }, [mounted, pages, pdfBlob]);
 
   if (!mounted) return null;
 
@@ -151,7 +91,7 @@ export function PdfPreviewDialog({ blob, filename, pageCount, onClose }: PdfPrev
         <div className="min-w-0 text-center">
           <p className="truncate text-sm font-semibold text-white">PDF preview</p>
           <p className="truncate text-[11px] text-white/55">
-            {pageCount} {pageCount === 1 ? "page" : "pages"} · {formatBytes(blob.size)}
+            {pageCount} {pageCount === 1 ? "page" : "pages"} · {formatBytes(pdfBlob.size)}
           </p>
         </div>
         <span className="shrink-0 rounded-full border border-white/15 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-white/60">
@@ -160,38 +100,11 @@ export function PdfPreviewDialog({ blob, filename, pageCount, onClose }: PdfPrev
       </header>
 
       <div className="flex-1 overflow-y-auto overscroll-contain px-3 py-4 sm:px-5">
-        {error && (
-          <p
-            role="alert"
-            className="mx-auto mb-4 max-w-md rounded-xl border border-[#ff9d94]/40 bg-[#ff9d94]/10 px-3.5 py-2.5 text-xs leading-relaxed text-[#ffb4ad]"
-          >
-            {error} You can still download the file below.
-          </p>
-        )}
-
-        {rendering && (
-          <div className="mx-auto mb-4 max-w-md rounded-xl border border-white/10 bg-white/5 px-3.5 py-3">
-            <div className="flex items-center justify-between text-xs text-white/70">
-              <span className="inline-flex items-center gap-2">
-                <Spinner className="h-3.5 w-3.5" />
-                Rendering PDF preview…
-              </span>
-              <span className="tabular-nums">{progress}%</span>
-            </div>
-            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10">
-              <div
-                className="h-full rounded-full bg-[#3ec9a4] transition-[width] duration-200"
-                style={{ width: `${Math.max(4, Math.min(100, progress))}%` }}
-              />
-            </div>
-          </div>
-        )}
-
         <div className="mx-auto flex max-w-3xl flex-col items-center gap-4">
-          {pages.map((url, index) => (
+          {pageUrls.map((url, index) => (
             <figure key={url} className="w-full">
               <figcaption className="mb-1.5 text-center text-[11px] font-semibold uppercase tracking-[0.14em] text-white/40">
-                Page {index + 1} of {pages.length}
+                Page {index + 1} of {pageUrls.length}
               </figcaption>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
@@ -215,7 +128,7 @@ export function PdfPreviewDialog({ blob, filename, pageCount, onClose }: PdfPrev
         <div className="mx-auto flex max-w-3xl flex-wrap items-center gap-2.5">
           <button
             type="button"
-            onClick={() => downloadBlob(blob, filename)}
+            onClick={() => downloadBlob(pdfBlob, filename)}
             className={cx(BUTTON_BASE, "flex-1 bg-[#1f9d78] px-5 py-2.5 text-white hover:bg-[#178566]")}
           >
             <Icon name="download" className="h-4 w-4" />

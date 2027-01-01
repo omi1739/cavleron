@@ -360,9 +360,12 @@ export function ScanCameraSession({
   const [steady, setSteady] = useState(0);
   const [stageSize, setStageSize] = useState({ width: 0, height: 0 });
   const [videoSize, setVideoSize] = useState({ width: 0, height: 0 });
-  const [pdfPreview, setPdfPreview] = useState<{ blob: Blob; filename: string; pageCount: number } | null>(
-    null,
-  );
+  const [pdfPreview, setPdfPreview] = useState<{
+    blob: Blob;
+    filename: string;
+    pageCount: number;
+    pages: Blob[];
+  } | null>(null);
   const [pdfBuilding, setPdfBuilding] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
   /** Refs mirror the visible outline so tiny jitter doesn't re-render the UI. */
@@ -636,19 +639,24 @@ export function ScanCameraSession({
     if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
     flashTimerRef.current = window.setTimeout(() => setFlash(false), 200);
 
-    // Capture losslessly: the page is warped, enhanced and only compressed once
-    // when it is saved. A JPEG capture here would soften text twice.
-    canvas.toBlob((blob) => {
-      if (!blob) {
-        setNotice("The photo could not be saved from the camera. Please try again.");
-        return;
-      }
-      setNotice(null);
-      const file = new File([blob], `capture-${Date.now()}.png`, { type: "image/png" });
-      const shot = addShot(file, "png", modeRef.current !== "single", canvas.width, canvas.height);
-      // Single mode reviews the photo straight away, like CamScanner.
-      if (shot && modeRef.current === "single") setEditingId(shot.id);
-    }, "image/png");
+    // Capture as a very high-quality JPEG rather than a huge PNG: phones can
+    // choke decoding multi-megapixel PNGs inside workers, while JPEG 0.98 is
+    // visually lossless before the final warp + enhance + 0.96 encode.
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) {
+          setNotice("The photo could not be saved from the camera. Please try again.");
+          return;
+        }
+        setNotice(null);
+        const file = new File([blob], `capture-${Date.now()}.jpg`, { type: "image/jpeg" });
+        const shot = addShot(file, "jpeg", modeRef.current !== "single", canvas.width, canvas.height);
+        // Single mode reviews the photo straight away, like CamScanner.
+        if (shot && modeRef.current === "single") setEditingId(shot.id);
+      },
+      "image/jpeg",
+      0.98,
+    );
   }, [addShot]);
 
   const captureRef = useRef(capture);
@@ -733,9 +741,10 @@ export function ScanCameraSession({
     setNotice(null);
     setPdfBuilding(true);
     try {
+      const sources = list.map((shot) => shot.page?.blob ?? shot.file);
       const inputs = await Promise.all(
         list.map(async (shot, index) => {
-          const source = shot.page?.blob ?? shot.file;
+          const source = sources[index];
           const kind: ImageKind = shot.page ? "jpeg" : shot.kind;
           return {
             id: shot.id || `scan-page-${index + 1}`,
@@ -757,6 +766,7 @@ export function ScanCameraSession({
         blob: pdf.blob,
         filename: `scan-${stampRef.current}.pdf`,
         pageCount: pdf.pageCount,
+        pages: sources,
       });
     } catch (err) {
       if (!isCancelled(err)) {
@@ -1493,9 +1503,10 @@ export function ScanCameraSession({
       )}
       {pdfPreview && (
         <PdfPreviewDialog
-          blob={pdfPreview.blob}
+          pdfBlob={pdfPreview.blob}
           filename={pdfPreview.filename}
           pageCount={pdfPreview.pageCount}
+          pages={pdfPreview.pages}
           onClose={() => setPdfPreview(null)}
         />
       )}

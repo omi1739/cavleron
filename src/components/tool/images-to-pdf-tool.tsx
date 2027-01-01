@@ -9,6 +9,7 @@ import { downloadBlob } from "@/lib/download";
 import { getErrorMessage } from "@/lib/errors";
 import { IMAGE_LABEL, LIMITS, inspectImage, validateImageFile, type ImageKind } from "@/lib/files";
 import { normalizeAngle } from "@/lib/image/math";
+import { exportPageAsFormat } from "@/lib/image/export-page";
 import { cancelPdfProcessing, createPdfFromImages } from "@/lib/pdf/client";
 import {
   PAGE_SIZE_LABEL,
@@ -17,8 +18,9 @@ import {
   type PdfOrientationOption,
   type PdfPageSizeOption,
 } from "@/lib/pdf/types";
-import { formatBytes } from "@/lib/format";
+import { formatBytes, stripExtension } from "@/lib/format";
 import { useObjectUrl } from "@/lib/hooks/use-object-url";
+import { createZipBlob, safeZipName } from "@/lib/zip";
 
 const ACCEPT = "image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp";
 
@@ -167,6 +169,7 @@ export function ImagesToPdfTool() {
   const [quality, setQuality] = useState<PdfImageQuality>("high");
 
   const [running, setRunning] = useState(false);
+  const [downloadingImages, setDownloadingImages] = useState<"jpeg" | "png" | null>(null);
   const [progress, setProgress] = useState(0);
   const [progressLabel, setProgressLabel] = useState("");
   const [result, setResult] = useState<ExportResult | null>(null);
@@ -254,6 +257,7 @@ export function ImagesToPdfTool() {
     cancelRef.current = true;
     cancelPdfProcessing();
     setRunning(false);
+    setDownloadingImages(null);
     setItems([]);
     setIssues([]);
     setResult(null);
@@ -305,7 +309,7 @@ export function ImagesToPdfTool() {
         size: exported.size,
         signature: signatureAtStart,
       });
-      // Create PDF downloads the file right away; the ready card below still
+      // Download as PDF saves the file right away; the ready card below still
       // offers a Download PDF button for downloading it again.
       downloadBlob(exported.blob, filename);
     } catch (err) {
@@ -329,14 +333,49 @@ export function ImagesToPdfTool() {
     downloadBlob(result.blob, items.length === 1 ? "image-to-pdf.pdf" : "images-to-pdf.pdf");
   };
 
+  /** Download every image as JPG or PNG (a ZIP when more than one image). */
+  const downloadImages = async (format: "jpeg" | "png") => {
+    if (items.length === 0 || downloadingImages || running) return;
+    setError(null);
+    setDownloadingImages(format);
+    const list = items;
+    try {
+      const extension = format === "jpeg" ? "jpg" : "png";
+      if (list.length === 1) {
+        const item = list[0];
+        const blob = await exportPageAsFormat(item.file, item.rotation, format);
+        downloadBlob(blob, `${stripExtension(item.name) || "image"}.${extension}`);
+        return;
+      }
+      const entries: Array<{ name: string; blob: Blob }> = [];
+      for (let index = 0; index < list.length; index += 1) {
+        const item = list[index];
+        const blob = await exportPageAsFormat(item.file, item.rotation, format);
+        const itemBase = stripExtension(item.name) || `page-${index + 1}`;
+        entries.push({
+          name: safeZipName(
+            `${String(index + 1).padStart(2, "0")}-${itemBase}.${extension}`,
+            `page-${index + 1}.${extension}`,
+          ),
+          blob,
+        });
+      }
+      const zip = await createZipBlob(entries);
+      downloadBlob(zip, `images-to-pdf-${extension}-pages.zip`);
+    } catch (err) {
+      setError(
+        getErrorMessage(
+          err,
+          `The ${format === "jpeg" ? "JPG" : "PNG"} images could not be prepared for download. Please try again.`,
+        ),
+      );
+    } finally {
+      setDownloadingImages(null);
+    }
+  };
+
   return (
     <div className="space-y-4">
-      {error && (
-        <Alert tone="error" title="Could not create the PDF">
-          {error}
-        </Alert>
-      )}
-
       {issues.length > 0 && (
         <Alert
           tone="warning"
@@ -493,6 +532,11 @@ export function ImagesToPdfTool() {
             </div>
 
             <div className="mt-5 border-t border-line pt-4">
+              {error && (
+                <Alert tone="error" title="Could not finish the download" className="mb-3">
+                  {error}
+                </Alert>
+              )}
               {running ? (
                 <div className="space-y-2.5">
                   <ProgressBar value={progress} label={progressLabel || "Building PDF…"} />
@@ -505,15 +549,38 @@ export function ImagesToPdfTool() {
                   <Button
                     className="w-full"
                     size="lg"
-                    icon="imageToPdf"
+                    icon="download"
                     onClick={() => void handleCreate()}
-                    disabled={items.length === 0}
+                    disabled={items.length === 0 || downloadingImages !== null}
                   >
-                    Create PDF ({items.length} page{items.length === 1 ? "" : "s"})
+                    Download as PDF
                   </Button>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Button
+                      variant="secondary"
+                      icon="image"
+                      className="w-full"
+                      onClick={() => void downloadImages("jpeg")}
+                      disabled={items.length === 0 || downloadingImages !== null}
+                    >
+                      {downloadingImages === "jpeg" ? "Preparing JPG…" : "Download as JPG"}
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      icon="image"
+                      className="w-full"
+                      onClick={() => void downloadImages("png")}
+                      disabled={items.length === 0 || downloadingImages !== null}
+                    >
+                      {downloadingImages === "png" ? "Preparing PNG…" : "Download as PNG"}
+                    </Button>
+                  </div>
                   <Button className="w-full" variant="ghost" icon="x" onClick={clearAll}>
                     Clear all
                   </Button>
+                  <p className="text-[11px] leading-relaxed text-ink-faint">
+                    One image downloads as a single JPG/PNG; multiple images are bundled into one ZIP.
+                  </p>
                 </div>
               )}
             </div>

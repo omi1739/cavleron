@@ -250,7 +250,7 @@ export function IdCardScannerTool() {
       releaseUrl(result?.url);
       setResult({ blob: pdf.blob, url, pageCount: pdf.pageCount, size: pdf.size });
       setExportProgress(100);
-      // Create PDF downloads immediately; the ready card also keeps a repeat button.
+      // Downloading the PDF saves it immediately; the ready card keeps a repeat button.
       downloadBlob(pdf.blob, "id-card.pdf");
     } catch (err) {
       if (!isCancelled(err)) {
@@ -393,7 +393,7 @@ export function IdCardScannerTool() {
       </div>
 
       <section aria-label="Export" className="rounded-3xl border border-line bg-card p-4 shadow-card sm:p-6">
-        <h2 className="font-display text-xl font-semibold tracking-[-0.01em] text-ink">Create the PDF</h2>
+        <h2 className="font-display text-xl font-semibold tracking-[-0.01em] text-ink">Download the PDF</h2>
         <p className="mt-1 max-w-2xl text-xs leading-relaxed text-ink-faint">
           Both sides are placed on one page, or each side gets its own page — you choose. The PDF is built on your
           device and carries no watermark.
@@ -504,8 +504,8 @@ export function IdCardScannerTool() {
             </div>
           ) : (
             <>
-              <Button size="lg" icon="file" disabled={!front} onClick={() => void createPdf()}>
-                Create PDF
+              <Button size="lg" icon="download" disabled={!front} onClick={() => void createPdf()}>
+                Download as PDF
               </Button>
               {!front && <span className="text-xs text-ink-faint">Add the front of the card first.</span>}
             </>

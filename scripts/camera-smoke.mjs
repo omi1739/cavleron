@@ -491,20 +491,40 @@ await step("Done moves the captured pages into the PDF page list", async () => {
   assert(overflow !== "hidden", "body scroll should be released after the camera closes");
 });
 
-await step("Create PDF builds and downloads the PDF straight away", async () => {
+await step("Download as PDF/JPG/PNG save the captured pages straight away", async () => {
   const total = await page.evaluate(
     () => document.querySelectorAll('button[aria-label^="Remove page"]').length,
   );
-  const downloadPromise = page.waitForEvent("download", { timeout: 60000 });
-  await page.getByRole("button", { name: `Create PDF (${total} page${total === 1 ? "" : "s"})` }).click();
-  const download = await downloadPromise;
-  const file = path.join(WORK, download.suggestedFilename());
-  await download.saveAs(file);
-  const bytes = await readFile(file);
-  assert(bytes.subarray(0, 5).toString("ascii") === "%PDF-", "missing PDF header");
-  assert(download.suggestedFilename().endsWith(".pdf"), "not a PDF filename");
+  const pdfPromise = page.waitForEvent("download", { timeout: 60000 });
+  await page.getByRole("button", { name: "Download as PDF", exact: true }).click();
+  const pdfDownload = await pdfPromise;
+  const pdfFile = path.join(WORK, pdfDownload.suggestedFilename());
+  await pdfDownload.saveAs(pdfFile);
+  const pdfBytes = await readFile(pdfFile);
+  assert(pdfBytes.subarray(0, 5).toString("ascii") === "%PDF-", "missing PDF header");
+  assert(pdfDownload.suggestedFilename().endsWith(".pdf"), "not a PDF filename");
   await page.getByText("Your PDF is ready").waitFor({ timeout: 60000 });
   await page.getByRole("button", { name: /^Download PDF$/ }).waitFor({ timeout: 10000 });
+
+  // Multiple images download as one ZIP archive: check both image formats.
+  for (const [label, extension] of [
+    ["Download as JPG", "jpg"],
+    ["Download as PNG", "png"],
+  ]) {
+    const imagePromise = page.waitForEvent("download", { timeout: 60000 });
+    await page.getByRole("button", { name: label, exact: true }).click();
+    const imageDownload = await imagePromise;
+    const name = imageDownload.suggestedFilename();
+    const imageFile = path.join(WORK, `images-${name}`);
+    await imageDownload.saveAs(imageFile);
+    const imageBytes = await readFile(imageFile);
+    if (total > 1) {
+      assert(name.endsWith(".zip"), `expected a ZIP for ${extension} pages, got ${name}`);
+      assert(imageBytes[0] === 0x50 && imageBytes[1] === 0x4b, `${label}: not a ZIP archive`);
+    } else {
+      assert(name.toLowerCase().endsWith(`.${extension}`), `unexpected ${label} filename ${name}`);
+    }
+  }
 });
 
 await step("Document scanner uses the same full-screen camera", async () => {

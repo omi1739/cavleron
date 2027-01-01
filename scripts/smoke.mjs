@@ -937,10 +937,8 @@ await step("Builds an A4 PDF from 3 reordered/rotated images and checks page geo
   await page.getByRole("button", { name: "Move page 3 earlier" }).click();
   // Rotate the signature page (now page 2) to portrait
   await page.getByRole("button", { name: "Rotate page 2 right" }).click();
-  await page.getByRole("button", { name: /^Create PDF \(3 pages\)$/ }).click();
-  const download = page.getByRole("button", { name: /^Download PDF$/ });
-  await download.waitFor({ timeout: 30000 });
-  const dl = await downloadByClick(page, download);
+  const dl = await downloadByClick(page, page.getByRole("button", { name: "Download as PDF", exact: true }));
+  await page.getByText("Your PDF is ready").waitFor({ timeout: 30000 });
   assert(dl.suggested.endsWith(".pdf"), "not a PDF filename");
   assert(dl.bytes.subarray(0, 5).toString("ascii") === "%PDF-", "missing PDF header");
 
@@ -963,10 +961,8 @@ await step("Original page size + no margins + reorder embeds images in the chose
   await segment(page, "PDF page size", "Original").click();
   await segment(page, "Page margins", "None").click();
   await segment(page, "Image quality", "Original").click();
-  await page.getByRole("button", { name: /^Create PDF \(3 pages\)$/ }).click();
-  const download = page.getByRole("button", { name: /^Download PDF$/ });
-  await download.waitFor({ timeout: 30000 });
-  const dl = await downloadByClick(page, download);
+  const dl = await downloadByClick(page, page.getByRole("button", { name: "Download as PDF", exact: true }));
+  await page.getByText("Your PDF is ready").waitFor({ timeout: 30000 });
   const pdf = await PDFDocument.load(dl.bytes);
   const sizes = pdf.getPages().map((p) => p.getSize());
   // 96 DPI → 0.75 pt per pixel
@@ -992,6 +988,18 @@ await step("Original page size + no margins + reorder embeds images in the chose
   assert(embedded[0]?.width === 1600 && embedded[0]?.height === 1200, `page 1 embeds ${JSON.stringify(embedded[0])}`);
   assert(embedded[1]?.width === 900 && embedded[1]?.height === 420, `page 2 embeds ${JSON.stringify(embedded[1])}`);
   assert(embedded[2]?.width === 600 && embedded[2]?.height === 400, `page 3 embeds ${JSON.stringify(embedded[2])}`);
+
+  // Direct image downloads: multiple images come as one ZIP for JPG and PNG.
+  for (const [label, ext] of [
+    ["Download as JPG", ".jpg"],
+    ["Download as PNG", ".png"],
+  ]) {
+    const zip = await downloadByClick(page, page.getByRole("button", { name: label, exact: true }), 60000);
+    assert(zip.suggested.endsWith(".zip"), `${label}: expected a ZIP filename, got ${zip.suggested}`);
+    assert(zip.bytes[0] === 0x50 && zip.bytes[1] === 0x4b, `${label}: not a ZIP archive`);
+    const text = zip.bytes.toString("latin1");
+    assert(text.includes(ext), `${label}: archive should contain ${ext} entries`);
+  }
 });
 
 console.log("\nImage Converter");
@@ -1626,9 +1634,24 @@ await step("Detects a page, corrects perspective, enhances it and exports a 1-pa
 
   await page.getByRole("button", { name: "Add page to document" }).click();
   await page.getByText("1 page scanned").waitFor({ timeout: 90000 });
-  await page.getByRole("button", { name: /^Create PDF \(1 page\)$/ }).click();
+  // Preview renders the captured pages and Download PDF saves them.
+  await page.getByRole("button", { name: "Preview PDF" }).click();
+  const pdfPreview = page.getByRole("dialog", { name: "PDF preview" });
+  await pdfPreview.waitFor({ timeout: 30000 });
+  await pdfPreview.locator("img").first().waitFor({ timeout: 30000 });
+  await pdfPreview.getByRole("button", { name: "Close PDF preview" }).click();
+  await pdfPreview.waitFor({ state: "hidden", timeout: 10000 });
+
+  // Direct single-page image downloads.
+  const jpg = await downloadByClick(page, page.getByRole("button", { name: "Download as JPG", exact: true }));
+  assert(jpg.suggested.toLowerCase().endsWith(".jpg"), `unexpected JPG filename ${jpg.suggested}`);
+  assert(jpg.bytes[0] === 0xff && jpg.bytes[1] === 0xd8, "JPG download is not a JPEG");
+  const png = await downloadByClick(page, page.getByRole("button", { name: "Download as PNG", exact: true }));
+  assert(png.suggested.toLowerCase().endsWith(".png"), `unexpected PNG filename ${png.suggested}`);
+  assert(isPng(png.bytes), "PNG download is not a PNG");
+
+  const dl = await downloadByClick(page, page.getByRole("button", { name: "Download as PDF", exact: true }));
   await page.getByText("Your PDF is ready").waitFor({ timeout: 60000 });
-  const dl = await downloadByClick(page, page.getByRole("button", { name: /^Download PDF$/ }));
   assert(dl.suggested.endsWith(".pdf"), `unexpected filename ${dl.suggested}`);
   assert(dl.bytes.subarray(0, 5).toString("ascii") === "%PDF-", "missing PDF header");
   const pdf = await PDFDocument.load(dl.bytes);
@@ -1651,9 +1674,8 @@ await step("ID card scanner cleans a card photo and exports a 1-page PDF", async
   await upload(page, FILES.document, 0);
   // The corrected front preview appears once the camera-side worker finishes.
   await page.locator('img[alt="Corrected front of the card"]').waitFor({ timeout: 90000 });
-  await page.getByRole("button", { name: /^Create PDF$/ }).click();
+  const dl = await downloadByClick(page, page.getByRole("button", { name: "Download as PDF", exact: true }));
   await page.getByText("Your ID card PDF is ready").waitFor({ timeout: 60000 });
-  const dl = await downloadByClick(page, page.getByRole("button", { name: /^Download PDF$/ }));
   assert(dl.suggested === "id-card.pdf", `unexpected filename ${dl.suggested}`);
   const pdf = await PDFDocument.load(dl.bytes);
   assert(pdf.getPageCount() === 1, `expected 1 page with only a front, got ${pdf.getPageCount()}`);
