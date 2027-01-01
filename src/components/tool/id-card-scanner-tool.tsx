@@ -17,15 +17,17 @@ import { insetQuad, isUsableQuad, type Quad } from "@/lib/scanner/math";
 import { SCAN_FILTER_OPTIONS } from "@/lib/scanner/types";
 
 const ACCEPT = "image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp";
-const SIDE_PREVIEW_EDGE = 800;
 const SIDE_EXPORT_EDGE = 2000;
 
 type SideKey = "front" | "back";
 
 interface SidePreview {
   url: string;
+  blob: Blob;
   width: number;
   height: number;
+  /** The quad + filter this render was made for, so stale previews are re-rendered. */
+  renderKey: string;
 }
 
 interface SideState {
@@ -44,6 +46,10 @@ interface SideState {
 /** Detection always returns a usable quad; fall back to the whole photo if not. */
 function safeCardQuad(quad: Quad): Quad {
   return isUsableQuad(quad, 0.02) ? quad : insetQuad(0);
+}
+
+function sideRenderKey(side: Pick<SideState, "quad" | "filter">): string {
+  return JSON.stringify([side.quad, side.filter]);
 }
 
 const SIDE_COPY: Record<SideKey, { title: string; hint: string }> = {
@@ -101,6 +107,7 @@ export function IdCardScannerTool() {
 
   const renderSidePreview = async (key: SideKey, side: SideState) => {
     const token = (tokensRef.current[key] += 1);
+    const renderKey = sideRenderKey(side);
     try {
       const page = await renderScanPage(
         side.file,
@@ -108,8 +115,8 @@ export function IdCardScannerTool() {
         {
           quad: safeCardQuad(side.quad),
           filter: side.filter,
-          maxEdge: SIDE_PREVIEW_EDGE,
-          output: { format: "jpeg", quality: 0.9 },
+          maxEdge: SIDE_EXPORT_EDGE,
+          output: { format: "jpeg", quality: 0.95 },
         },
       );
       if (tokensRef.current[key] !== token) return;
@@ -118,7 +125,13 @@ export function IdCardScannerTool() {
         const existing = current[key];
         if (!existing || tokensRef.current[key] !== token) return current;
         releaseUrl(existing.preview?.url);
-        return { ...current, [key]: { ...existing, preview: { url, width: page.width, height: page.height } } };
+        return {
+          ...current,
+          [key]: {
+            ...existing,
+            preview: { url, blob: page.blob, width: page.width, height: page.height, renderKey },
+          },
+        };
       });
     } catch (err) {
       if (!isCancelled(err) && tokensRef.current[key] === token) {
@@ -222,11 +235,21 @@ export function IdCardScannerTool() {
     setExportLabel("Preparing the card…");
     try {
       const renderSide = async (side: SideState) => {
+        // Reuse the corrected full-resolution preview render when it matches
+        // the current outline/filter — no extra scanner pass on download.
+        if (side.preview?.blob && side.preview.renderKey === sideRenderKey(side)) {
+          return {
+            bytes: await side.preview.blob.arrayBuffer(),
+            kind: "jpeg" as ImageKind,
+            width: side.preview.width,
+            height: side.preview.height,
+          };
+        }
         const page = await renderScanPage(side.file, side.kind, {
           quad: safeCardQuad(side.quad),
           filter: side.filter,
           maxEdge: SIDE_EXPORT_EDGE,
-          output: { format: "jpeg", quality: 0.96 },
+          output: { format: "jpeg", quality: 0.95 },
         });
         return {
           bytes: await page.blob.arrayBuffer(),

@@ -214,12 +214,12 @@ async function warmUpDetector(): Promise<void> {
     const canvas = document.createElement("canvas");
     canvas.width = 64;
     canvas.height = 64;
-    const ctx = canvas.getContext("2d");
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
     if (!ctx) return;
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, 64, 64);
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.5));
-    if (blob) await detectDocumentQuad(blob, "jpeg", "document");
+    // Raw pixels avoid depending on worker-side image decoding just to warm up.
+    await detectFrame(ctx.getImageData(0, 0, 64, 64), "document");
   } catch {
     /* warming up is best-effort — the first frame just takes the usual path */
   }

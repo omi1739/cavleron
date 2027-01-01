@@ -740,7 +740,7 @@ async function handleDetect(id: number, payload: DetectPayload): Promise<DetectR
     // Live viewfinder frames run a trimmed, faster pass set (plain + CLAHE
     // edges and the local-brightness mask); full photos keep every pass so
     // detection accuracy is never traded away for a single saved page.
-    const live = payload.inputType === RAW_FRAME_TYPE;
+    const live = payload.live === true;
     context = createDetectContext(cv, source, !live);
     const target = payload.target;
     const minArea = SCAN_MIN_QUAD_AREA[target];
@@ -778,7 +778,7 @@ async function handleDetect(id: number, payload: DetectPayload): Promise<DetectR
 
 async function handleRender(id: number, payload: RenderPayload): Promise<RenderResult> {
   report(id, 5, "Opening photo…");
-  const canvas = await decodeToCanvas(payload.input, payload.inputType);
+  const canvas = await decodeToCanvas(payload.input, payload.inputType, payload.width, payload.height);
   const source = readPixels(canvas);
 
   report(id, 16, "Straightening the page…");

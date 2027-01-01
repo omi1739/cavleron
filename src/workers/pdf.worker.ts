@@ -173,11 +173,7 @@ async function handleImagesToPdf(id: number, payload: ImagesToPdfPayload): Promi
     // rotation, format conversion or downscaling actually requires it.
     const longest = Math.max(effectiveWidth, effectiveHeight);
     const needsDownscale = maxEdge !== null && longest > maxEdge;
-    const needsReencode =
-      rotation !== 0 ||
-      image.kind === "webp" ||
-      needsDownscale ||
-      (quality !== "original" && image.kind === "png");
+    const needsReencode = rotation !== 0 || image.kind === "webp" || needsDownscale;
 
     if (!needsReencode) {
       const raw = new Uint8Array(image.bytes);
@@ -348,11 +344,7 @@ async function handleIdCardPdf(id: number, payload: IdCardPdfPayload): Promise<P
     const longest = Math.max(side.width, side.height);
     const maxEdge = QUALITY_MAX_EDGE[options.quality];
     const needsDownscale = maxEdge !== null && longest > maxEdge;
-    const needsReencode =
-      rotation !== 0 ||
-      options.quality !== "original" && side.kind === "png" ||
-      side.kind === "webp" ||
-      needsDownscale;
+    const needsReencode = rotation !== 0 || side.kind === "webp" || needsDownscale;
     if (!needsReencode) {
       const raw = new Uint8Array(side.bytes);
       return side.kind === "png" ? pdf.embedPng(raw) : pdf.embedJpg(raw);

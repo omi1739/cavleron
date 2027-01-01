@@ -9,9 +9,11 @@ export interface DetectPayload {
   input: ArrayBuffer;
   inputType: string;
   target: ScanTarget;
-  /** Set for raw RGBA viewfinder frames, so nothing has to be encoded. */
+  /** Set for raw RGBA frames, so nothing has to be encoded. */
   width?: number;
   height?: number;
+  /** True for live viewfinder frames (uses the trimmed, faster pass set). */
+  live?: boolean;
 }
 
 /** `inputType` for a raw RGBA frame — bypasses image decoding completely. */
@@ -29,6 +31,9 @@ export interface DetectResult {
 export interface RenderPayload {
   input: ArrayBuffer;
   inputType: string;
+  /** Set for raw RGBA pixels decoded on the main thread. */
+  width?: number;
+  height?: number;
   quad: Quad;
   filter: ScanFilter;
   adjust: ScanAdjustments;
