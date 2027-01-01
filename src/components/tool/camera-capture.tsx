@@ -246,22 +246,6 @@ export function CameraCapture({ onCapture, onClose, busy = false, captureLabel =
             </div>
           </div>
         )}
-        {state === "live" && (
-          <div className="pointer-events-none absolute inset-0" aria-hidden="true">
-            <div
-              className="absolute inset-x-[7%] rounded-lg border border-white/40"
-              style={{
-                top: "calc(env(safe-area-inset-top, 0px) + 5.5rem)",
-                bottom: "calc(env(safe-area-inset-bottom, 0px) + 10rem)",
-              }}
-            >
-              <span className="absolute -left-0.5 -top-0.5 h-9 w-9 rounded-tl-lg border-l-4 border-t-4 border-white/85" />
-              <span className="absolute -right-0.5 -top-0.5 h-9 w-9 rounded-tr-lg border-r-4 border-t-4 border-white/85" />
-              <span className="absolute -bottom-0.5 -left-0.5 h-9 w-9 rounded-bl-lg border-b-4 border-l-4 border-white/85" />
-              <span className="absolute -bottom-0.5 -right-0.5 h-9 w-9 rounded-br-lg border-b-4 border-r-4 border-white/85" />
-            </div>
-          </div>
-        )}
       </div>
 
       {/* Top bar — floats over the full-screen viewfinder */}

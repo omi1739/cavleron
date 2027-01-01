@@ -56,7 +56,14 @@ export function SiteHeader() {
   const onCategoryRoute = TOOL_CATEGORY_LINKS.some((link) => isActive(link.href));
 
   return (
-    <header className="sticky top-0 z-40 border-b border-line bg-paper/95">
+    <header
+      className="sticky top-0 z-40 border-b border-line bg-paper/95"
+      style={{
+        paddingTop: "env(safe-area-inset-top, 0px)",
+        paddingLeft: "env(safe-area-inset-left, 0px)",
+        paddingRight: "env(safe-area-inset-right, 0px)",
+      }}
+    >
       <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-4 px-5 sm:px-8">
         <Logo />
 

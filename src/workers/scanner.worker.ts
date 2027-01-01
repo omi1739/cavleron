@@ -338,6 +338,39 @@ interface CandidateEvidence {
   signed: number;
   /** Share of the interior brighter than the Otsu split (paper-like fill). */
   fill: number;
+  /** Share of edge samples with a crisp brightness step (|Δ| ≥ 7). */
+  support: number;
+  /** Number of sides with usable inside/outside samples (an edge off-frame is skipped). */
+  sides: number;
+  /** Sides that are both crisp and high-contrast. */
+  supportedSides: number;
+  /** Sides where the inside is brighter than the outside. */
+  positiveSides: number;
+  /** Weakest side's mean contrast. */
+  minSide: number;
+}
+
+/**
+ * Determines whether a candidate has the pixel evidence of a real paper page
+ * rather than a dark object, a shadow edge or a random desk seam:
+ * - bright, paper-like interior (fill) and brighter inside than outside;
+ * - clear brightness step (contrast) with crisp edges on at least three sides;
+ * - at least three sides where the inside is brighter than the outside.
+ *
+ * This is what stops a phone frame from "finding" keyboards, laptop screens,
+ * picture frames or books, which are all neat rectangles but dark inside.
+ */
+function looksLikePaperPage(evidence: CandidateEvidence): boolean {
+  return (
+    evidence.contrast >= 12 &&
+    evidence.signed >= 6 &&
+    evidence.fill >= 0.45 &&
+    evidence.support >= 0.5 &&
+    evidence.sides >= 3 &&
+    evidence.supportedSides >= 3 &&
+    evidence.positiveSides >= 3 &&
+    evidence.minSide >= 5
+  );
 }
 
 /**
@@ -355,9 +388,13 @@ function candidateEvidence(
 ): CandidateEvidence {
   const points = quadPoints(quad).map((point) => ({ x: point.x * width, y: point.y * height }));
   const offset = Math.max(2, Math.round(Math.min(width, height) * 0.008));
+  const sideContrasts: number[] = [];
+  const sideSigned: number[] = [];
+  const sideSupport: number[] = [];
   let contrast = 0;
   let signed = 0;
   let edgeSamples = 0;
+  let crisp = 0;
   for (let index = 0; index < 4; index += 1) {
     const start = points[index];
     const end = points[(index + 1) % 4];
@@ -367,6 +404,10 @@ function candidateEvidence(
     // For a clockwise outline (y down) the left-hand normal points inside.
     const nx = -dy / length;
     const ny = dx / length;
+    let sideContrast = 0;
+    let sideSignedTotal = 0;
+    let sideSamples = 0;
+    let sideCrisp = 0;
     for (let step = 1; step <= 11; step += 1) {
       const t = step / 12;
       const baseX = start.x + dx * t;
@@ -374,10 +415,21 @@ function candidateEvidence(
       const inside = sampleGray(gray, width, height, baseX + nx * offset, baseY + ny * offset);
       const outside = sampleGray(gray, width, height, baseX - nx * offset, baseY - ny * offset);
       if (inside === null || outside === null) continue;
-      contrast += Math.abs(inside - outside);
-      signed += inside - outside;
+      const difference = inside - outside;
+      sideContrast += Math.abs(difference);
+      sideSignedTotal += difference;
+      sideSamples += 1;
+      if (Math.abs(difference) >= 7) {
+        crisp += 1;
+        sideCrisp += 1;
+      }
+      contrast += Math.abs(difference);
+      signed += difference;
       edgeSamples += 1;
     }
+    sideContrasts.push(sideSamples ? sideContrast / sideSamples : Number.NaN);
+    sideSigned.push(sideSamples ? sideSignedTotal / sideSamples : Number.NaN);
+    sideSupport.push(sideSamples ? sideCrisp / sideSamples : 0);
   }
   contrast = edgeSamples ? contrast / edgeSamples : 0;
   signed = edgeSamples ? signed / edgeSamples : 0;
@@ -403,10 +455,27 @@ function candidateEvidence(
     }
   }
 
+  const validSideContrasts = sideContrasts.filter((value) => Number.isFinite(value));
+  let supportedSides = 0;
+  let positiveSides = 0;
+  for (let index = 0; index < 4; index += 1) {
+    const sideContrastValue = sideContrasts[index];
+    if (Number.isFinite(sideContrastValue) && sideContrastValue >= 8 && sideSupport[index] >= 0.4) {
+      supportedSides += 1;
+    }
+    const sideSignedValue = sideSigned[index];
+    if (Number.isFinite(sideSignedValue) && sideSignedValue > 2) positiveSides += 1;
+  }
+
   return {
     contrast,
     signed,
     fill: fillSamples ? filled / fillSamples : 0,
+    support: edgeSamples ? crisp / edgeSamples : 0,
+    sides: validSideContrasts.length,
+    supportedSides,
+    positiveSides,
+    minSide: validSideContrasts.length ? Math.min(...validSideContrasts) : 0,
   };
 }
 
@@ -482,15 +551,13 @@ function candidateFromContours(
         if (isFrameQuad(quad)) break;
 
         const evidence = candidateEvidence(quad, context.width, context.height, gray, otsuThreshold);
-        if (evidence.contrast < 5.5) break;
+        if (!looksLikePaperPage(evidence)) break;
 
         const base = scoreQuad(quad, quadShare, context.width, context.height, target);
         const contrastFactor = 0.15 + 0.85 * Math.min(1, Math.max(0, evidence.contrast) / 45);
         const fillFactor = 0.78 + 0.22 * evidence.fill;
-        // Pages are brighter than the desk; a dark rectangle on light paper is
-        // usually a printed block or a hole, so rank it well below a real page.
-        const directionFactor = evidence.signed < -10 ? 0.5 : 1;
-        const score = base * contrastFactor * fillFactor * directionFactor;
+        const supportFactor = 0.8 + 0.2 * evidence.support;
+        const score = base * contrastFactor * fillFactor * supportFactor;
         if (!best || score > best.score) best = { quad, area: quadShare, score };
         break;
       }

@@ -19,6 +19,12 @@ import {
   type Quad,
 } from "@/lib/scanner/math";
 import { SCAN_MIN_QUAD_AREA, SCAN_PAGE_EDGE, type ScanTarget } from "@/lib/scanner/types";
+import {
+  EMPTY_QUAD_TRACKER,
+  advanceQuadTracker,
+  quadsAgree,
+  type QuadTrackerState,
+} from "@/lib/scanner/track";
 import { describeCameraError } from "./camera-capture";
 import { ScanPageEditor, type ScanEditorValue } from "./scan-page-editor";
 
@@ -33,10 +39,14 @@ const LIVE_MIN_GAP_MS = 60;
 const LIVE_FRAME_EDGE = 512;
 /** How strongly the drawn outline eases towards the newest detection, per frame. */
 const OUTLINE_EASING = 0.3;
-/** Corner movement (normalised) below which two outlines count as the same. */
-const STABLE_TOLERANCE = 0.06;
+/** Corner distance (normalised) a page may jitter around its steady anchor for Auto. */
+const STABLE_TOLERANCE = 0.04;
 /** Consecutive steady outlines before Auto mode fires the shutter. */
-const STABLE_FRAMES = 3;
+const STABLE_FRAMES = 4;
+/** Consecutive matching detections before a live outline is shown, and before switching to a different one. */
+const TRACK_AGREE_TOLERANCE = 0.045;
+const TRACK_CONFIRM_FRAMES = 2;
+const TRACK_SWITCH_FRAMES = 3;
 /** Misses tolerated before the last good outline disappears from view. */
 const OUTLINE_HOLD_MISSES = 3;
 /** Grace period after switching to Auto, so it can never fire by surprise. */
@@ -191,13 +201,6 @@ function measureLuminance(video: HTMLVideoElement): number | null {
   }
 }
 
-/** True when every corner of two outlines sits within `tolerance` of the other. */
-function quadsClose(a: Quad, b: Quad, tolerance: number): boolean {
-  return QUAD_CORNER_KEYS.every(
-    (key) => Math.abs(a[key].x - b[key].x) <= tolerance && Math.abs(a[key].y - b[key].y) <= tolerance,
-  );
-}
-
 /**
  * Kick the scanner worker with a throwaway frame so OpenCV.js is fetched and
  * compiled while the camera is still starting. Without this the first real
@@ -258,7 +261,7 @@ function LiveOutline({
           shownRef.current = null;
           setShown(null);
         }
-      } else if (!current || reduced || quadsClose(current, nextTarget, 0.003)) {
+      } else if (!current || reduced || quadsAgree(current, nextTarget, 0.003)) {
         if (current !== nextTarget) {
           shownRef.current = nextTarget;
           setShown(nextTarget);
@@ -364,9 +367,10 @@ export function ScanCameraSession({
   const torchModeRef = useRef(torchMode);
   const torchOnRef = useRef(torchOn);
   const stableRef = useRef(0);
-  const previousQuadRef = useRef<Quad | null>(null);
-  /** Consecutive frames without a detection — the outline is held this long. */
-  const missRef = useRef(0);
+  /** Outline the Auto steady run started at — small jitter around it is fine. */
+  const steadyAnchorRef = useRef<Quad | null>(null);
+  /** Confirmed outline state — filters single-frame false positives and jumps. */
+  const trackerRef = useRef<QuadTrackerState>({ ...EMPTY_QUAD_TRACKER });
   /** When Auto mode was switched on — it may not fire before this settles. */
   const autoArmedRef = useRef(0);
   const lastCaptureRef = useRef(0);
@@ -440,12 +444,19 @@ export function ScanCameraSession({
     [stopStream],
   );
 
+  const resetTracking = useCallback(() => {
+    trackerRef.current = { ...EMPTY_QUAD_TRACKER };
+    stableRef.current = 0;
+    steadyAnchorRef.current = null;
+    setSteady(0);
+    setLiveQuad(null);
+    setLiveDetected(false);
+  }, []);
+
   const switchCamera = () => {
     const next = facing === "environment" ? "user" : "environment";
     setFacing(next);
-    missRef.current = 0;
-    setLiveQuad(null);
-    setLiveDetected(false);
+    resetTracking();
     void startCamera(next);
   };
 
@@ -722,12 +733,7 @@ export function ScanCameraSession({
       if (!alive || running) return;
       // Pause while pages are being processed or the crop screen is open.
       if (queueRef.current.length > 0 || pumpingRef.current || editingRef.current) {
-        stableRef.current = 0;
-        previousQuadRef.current = null;
-        missRef.current = 0;
-        setSteady(0);
-        setLiveQuad(null);
-        setLiveDetected(false);
+        resetTracking();
         schedule(400);
         return;
       }
@@ -759,38 +765,59 @@ export function ScanCameraSession({
           }
         }
 
-        // The drawn outline eases towards this in its own animation frame, so
-        // a detector running several times a second still looks smooth.
-        if (found.detected) {
-          missRef.current = 0;
-          setLiveQuad(found.quad);
-          setLiveDetected(true);
+        // The tracker only shows an outline after matching detections on
+        // consecutive frames; a single noisy frame can neither flash a false
+        // outline nor make the displayed one jump. The drawn outline eases
+        // towards the confirmed result in its own animation frame.
+        const rawQuad = found.detected ? found.quad : null;
+        const tracked = advanceQuadTracker(trackerRef.current, rawQuad, {
+          agreeTolerance: TRACK_AGREE_TOLERANCE,
+          confirmFrames: TRACK_CONFIRM_FRAMES,
+          switchFrames: TRACK_SWITCH_FRAMES,
+          holdMisses: OUTLINE_HOLD_MISSES,
+        });
+        trackerRef.current = tracked.state;
 
-          // Compare against the last *detected* outline only. An empty frame
-          // used to drop its fallback inset in here as the reference, so the
-          // next real detection never counted as "still" and Auto could sit
-          // on "Hold steady" forever on a phone that misses the odd frame.
-          const heldStill =
-            quadArea(found.quad) >= Math.min(0.08, SCAN_MIN_QUAD_AREA[target]) &&
-            quadsClose(previousQuadRef.current ?? found.quad, found.quad, STABLE_TOLERANCE);
-          stableRef.current = heldStill ? Math.min(5, stableRef.current + 1) : 1;
-          previousQuadRef.current = found.quad;
-        } else {
-          // A missed frame must not make the outline vanish or cancel a steady
-          // lock immediately — hold both for a few runs so Auto still fires on
-          // a real phone where the odd frame gets missed.
-          missRef.current += 1;
-          if (missRef.current > OUTLINE_HOLD_MISSES) {
-            setLiveDetected(false);
-            setLiveQuad(null);
+        if (tracked.confirmed) {
+          setLiveQuad(tracked.confirmed);
+          setLiveDetected(true);
+          if (rawQuad && tracked.accepted) {
+            // Auto-capture counts how long the confirmed outline stays near
+            // one steady anchor. Small detector jitter around the anchor is
+            // tolerated, but a real move restarts the count so a flickering
+            // or drifting shape cannot be mistaken for a steady page.
+            const bigEnough = quadArea(tracked.confirmed) >= Math.min(0.08, SCAN_MIN_QUAD_AREA[target]);
+            const anchor = steadyAnchorRef.current;
+            const heldStill =
+              bigEnough &&
+              !tracked.jumped &&
+              (anchor === null || quadsAgree(anchor, tracked.confirmed, STABLE_TOLERANCE));
+            if (heldStill) {
+              stableRef.current = Math.min(STABLE_FRAMES + 2, stableRef.current + 1);
+              if (anchor === null) steadyAnchorRef.current = tracked.confirmed;
+            } else {
+              stableRef.current = 1;
+              steadyAnchorRef.current = tracked.confirmed;
+            }
+          } else if (rawQuad) {
+            // A conflicting raw outline is still waiting for confirmation —
+            // never treat that moment as steady.
             stableRef.current = 0;
-            previousQuadRef.current = null;
+            steadyAnchorRef.current = null;
           }
+        } else {
+          stableRef.current = 0;
+          steadyAnchorRef.current = null;
+          setLiveQuad(null);
+          setLiveDetected(false);
         }
         setSteady(stableRef.current);
 
         if (
-          found.detected &&
+          tracked.confirmed &&
+          rawQuad &&
+          tracked.accepted &&
+          !tracked.jumped &&
           modeRef.current === "auto" &&
           performance.now() - autoArmedRef.current > AUTO_ARM_DELAY_MS &&
           stableRef.current >= STABLE_FRAMES &&
@@ -798,18 +825,13 @@ export function ScanCameraSession({
         ) {
           lastCaptureRef.current = performance.now();
           stableRef.current = 0;
-          previousQuadRef.current = null;
+          steadyAnchorRef.current = null;
           setSteady(0);
           captureRef.current();
         }
       } catch {
         if (!alive) return;
-        missRef.current = 0;
-        setLiveQuad(null);
-        setLiveDetected(false);
-        stableRef.current = 0;
-        previousQuadRef.current = null;
-        setSteady(0);
+        resetTracking();
       } finally {
         running = false;
         // Always leave a gap, even when detection was fast — running these
@@ -823,7 +845,7 @@ export function ScanCameraSession({
       alive = false;
       window.clearTimeout(timerId);
     };
-  }, [cameraState, target]);
+  }, [cameraState, target, resetTracking]);
 
   /* ─────────────────────────── auto flash ─────────────────────────── */
 
@@ -1133,23 +1155,6 @@ export function ScanCameraSession({
                     Try again
                   </button>
                 )}
-              </div>
-            </div>
-          )}
-
-          {cameraState === "live" && (
-            <div className="pointer-events-none absolute inset-0" aria-hidden="true">
-              <div
-                className="absolute inset-x-[7%] rounded-lg border border-white/20"
-                style={{
-                  top: "calc(env(safe-area-inset-top, 0px) + 5.5rem)",
-                  bottom: "calc(env(safe-area-inset-bottom, 0px) + 14.5rem)",
-                }}
-              >
-                <span className="absolute -left-0.5 -top-0.5 h-9 w-9 rounded-tl-lg border-l-4 border-t-4 border-[#7ee6c6]" />
-                <span className="absolute -right-0.5 -top-0.5 h-9 w-9 rounded-tr-lg border-r-4 border-t-4 border-[#7ee6c6]" />
-                <span className="absolute -bottom-0.5 -left-0.5 h-9 w-9 rounded-bl-lg border-b-4 border-l-4 border-[#7ee6c6]" />
-                <span className="absolute -bottom-0.5 -right-0.5 h-9 w-9 rounded-br-lg border-b-4 border-r-4 border-[#7ee6c6]" />
               </div>
             </div>
           )}

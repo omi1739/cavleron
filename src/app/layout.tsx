@@ -104,6 +104,9 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
+  // Extend the page into the notch/home-bar area so the full-screen camera can
+  // really reach every edge; overlays use env(safe-area-inset-*) for controls.
+  viewportFit: "cover",
   themeColor: "#0c6b52",
   colorScheme: "light",
 };
