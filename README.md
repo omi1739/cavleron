@@ -102,6 +102,7 @@ npm run dev        # http://localhost:3000
 | `npm run dev` | Development server |
 | `npm run build` | Syncs the PDF.js worker, runs the production build and writes the static site to `out/` |
 | `npm run preview` | Serve the exported `out/` folder locally (uses `npx serve`) |
+| `npm run deploy` | Build locally and deploy the static export with Wrangler (Cloudflare Workers Static Assets) |
 | `npm run typecheck` | TypeScript check without emitting files |
 | `npm run test` | Unit tests (Vitest) for pure helpers |
 | `npm run smoke` | End-to-end checks against the exported `out/` folder in real Chrome (run `npm run build` first) |
@@ -110,7 +111,7 @@ npm run dev        # http://localhost:3000
 
 Two build steps exist for practical reasons and need no action on your side:
 
-- `scripts/sync-vendor.mjs` copies the PDF.js **legacy** worker from `node_modules/pdfjs-dist/legacy/build/` to `public/pdf.worker.min.mjs`, OpenCV.js from `node_modules/@techstark/opencv-js/dist/opencv.js` to `public/vendor/opencv.js`, and the Tesseract.js worker, LSTM core and English/Bangla language models into `public/vendor/tesseract/` (used by Release 6 OCR). The legacy PDF worker includes polyfills so PDF previews also work in browsers such as Chrome 136 or Safari 18 (the regular build requires very new JavaScript built-ins). OpenCV.js (~13 MB, with its WebAssembly embedded) is served as a static file and fetched only by the scanner worker when edge detection is first used; `public/vendor/` is git-ignored.
+- `scripts/sync-vendor.mjs` copies the PDF.js **legacy** worker from `node_modules/pdfjs-dist/legacy/build/` to `public/pdf.worker.min.mjs`, OpenCV.js from `node_modules/@techstark/opencv-js/dist/opencv.js` to `public/vendor/opencv.js`, and the Tesseract.js worker, LSTM core and English/Bangla language models into `public/vendor/tesseract/` (used by Release 6 OCR). The legacy PDF worker includes polyfills so PDF previews also work in browsers such as Chrome 136 or Safari 18 (the regular build requires very new JavaScript built-ins). OpenCV.js (~13 MB, with its WebAssembly embedded) is served as a static file and fetched only by the scanner worker when edge detection is first used; `public/vendor/` is committed because Cloudflare Pages runs a bare `next build`.
 - `scripts/fix-export-paths.mjs` flattens Next.js 16's per-segment prefetch files on Windows (`out/about/__next.about/__PAGE__.txt` → `out/about/__next.about.__PAGE__.txt`), which otherwise 404 and log console errors during client-side navigation. It is a no-op on macOS/Linux.
 
 ## Deploying to Cloudflare Pages
@@ -123,6 +124,17 @@ Two build steps exist for practical reasons and need no action on your side:
 4. Deploy. `public/_headers` is copied to `out/_headers` and applies security headers (CSP, `X-Content-Type-Options`, `Referrer-Policy`, etc.) on Cloudflare Pages and Netlify.
 
 Other hosts: upload the contents of `out/`. If your host does not read `_headers`, configure the same headers manually.
+
+### Deploying as a Cloudflare Worker
+
+The repository also ships `wrangler.jsonc`, which serves the same static `out/` folder through Cloudflare Workers Static Assets (no Worker script needed).
+
+- Worker name: `cavleron`
+- Build command: `npm run build` (also set as `build.command` in `wrangler.jsonc`)
+- Deploy command: `npx wrangler deploy` (or `npm run deploy`)
+- Assets directory: `out/`, with `404.html` used for missing routes
+
+If the project is connected to Git through **Workers Builds**, pushing to `main` rebuilds and deploys it automatically. You can remove the no-longer-needed build command from the Workers dashboard settings; Wrangler runs it automatically.
 
 ## Privacy and claims
 
