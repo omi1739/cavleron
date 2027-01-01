@@ -25,15 +25,19 @@ const ACCEPT = "image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp";
 const MAX_SHOTS = LIMITS.MAX_IMAGES_TO_PDF;
 
 /** How long to wait between two live edge-detection runs. */
-const LIVE_INTERVAL_MS = 450;
-/** How strongly the outline on screen blends towards the newest detection. */
-const OUTLINE_SMOOTHING = 0.45;
+const LIVE_INTERVAL_MS = 420;
+/** Never run detections back-to-back — a slow phone needs breathing room. */
+const LIVE_MIN_GAP_MS = 150;
 /** Longest side of the viewfinder frame grabbed for live detection. */
-const LIVE_FRAME_EDGE = 720;
+const LIVE_FRAME_EDGE = 640;
+/** How strongly the drawn outline eases towards the newest detection, per frame. */
+const OUTLINE_EASING = 0.3;
 /** Corner movement (normalised) below which two outlines count as the same. */
 const STABLE_TOLERANCE = 0.03;
 /** Consecutive steady outlines before Auto mode fires the shutter. */
-const STABLE_FRAMES = 3;
+const STABLE_FRAMES = 4;
+/** Grace period after switching to Auto, so it can never fire by surprise. */
+const AUTO_ARM_DELAY_MS = 1500;
 /** Pause after an auto-capture so the next page can be put in place. */
 const AUTO_CAPTURE_COOLDOWN_MS = 1800;
 /** Mean brightness (0–255) below which Auto flash switches the light on. */
@@ -191,6 +195,112 @@ function quadsClose(a: Quad, b: Quad, tolerance: number): boolean {
   );
 }
 
+/**
+ * Kick the scanner worker with a throwaway frame so OpenCV.js is fetched and
+ * compiled while the camera is still starting. Without this the first real
+ * detection stalls for seconds on the WebAssembly load — the single biggest
+ * reason the viewfinder feels laggy on a phone.
+ */
+async function warmUpDetector(): Promise<void> {
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = 64;
+    canvas.height = 64;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, 64, 64);
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.5));
+    if (blob) await detectDocumentQuad(blob, "jpeg", "document");
+  } catch {
+    /* warming up is best-effort — the first frame just takes the usual path */
+  }
+}
+
+interface OutlineBox {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Draws the detected outline and eases towards the newest detection on every
+ * animation frame. The detector only runs a few times a second, but easing
+ * between results is what makes it read as smooth instead of lumpy — and it
+ * renders in isolation, so animating it never re-renders the camera controls.
+ */
+function LiveOutline({
+  target,
+  settled,
+  box,
+}: {
+  target: Quad | null;
+  settled: boolean;
+  box: OutlineBox | null;
+}) {
+  const [shown, setShown] = useState<Quad | null>(null);
+  const targetRef = useRef(target);
+  const shownRef = useRef<Quad | null>(null);
+  targetRef.current = target;
+
+  useEffect(() => {
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    let frame = 0;
+    const tick = () => {
+      const nextTarget = targetRef.current;
+      const current = shownRef.current;
+      if (!nextTarget) {
+        if (current) {
+          shownRef.current = null;
+          setShown(null);
+        }
+      } else if (!current || reduced || quadsClose(current, nextTarget, 0.003)) {
+        if (current !== nextTarget) {
+          shownRef.current = nextTarget;
+          setShown(nextTarget);
+        }
+      } else {
+        const eased = lerpQuad(current, nextTarget, OUTLINE_EASING);
+        shownRef.current = eased;
+        setShown(eased);
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  if (!shown || !box) return null;
+  const points = QUAD_CORNER_KEYS.map(
+    (key) => `${(shown[key].x * 100).toFixed(2)},${(shown[key].y * 100).toFixed(2)}`,
+  ).join(" ");
+
+  return (
+    <div
+      className="pointer-events-none absolute"
+      style={{ left: box.left, top: box.top, width: box.width, height: box.height }}
+      aria-hidden="true"
+    >
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="h-full w-full">
+        <polygon
+          points={points}
+          fill={settled ? "rgba(31,157,120,0.24)" : "rgba(126,230,198,0.12)"}
+          stroke={settled ? "#3ee6b4" : "rgba(126,230,198,0.9)"}
+          strokeWidth={settled ? 3 : 2}
+          strokeLinejoin="round"
+          strokeDasharray={settled ? undefined : "8 6"}
+          vectorEffect="non-scaling-stroke"
+        />
+        {settled &&
+          QUAD_CORNER_KEYS.map((key) => (
+            <circle key={key} cx={shown[key].x * 100} cy={shown[key].y * 100} r="1.6" fill="#3ee6b4" />
+          ))}
+      </svg>
+    </div>
+  );
+}
+
 const BUTTON_BASE =
   "inline-flex select-none items-center justify-center gap-2 rounded-full font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 disabled:pointer-events-none disabled:opacity-55";
 
@@ -251,8 +361,8 @@ export function ScanCameraSession({
   const torchOnRef = useRef(torchOn);
   const stableRef = useRef(0);
   const previousQuadRef = useRef<Quad | null>(null);
-  /** The outline currently drawn on screen, smoothed so it glides instead of jumping. */
-  const displayQuadRef = useRef<Quad | null>(null);
+  /** When Auto mode was switched on — it may not fire before this settles. */
+  const autoArmedRef = useRef(0);
   const lastCaptureRef = useRef(0);
   modeRef.current = mode;
   autoRotateRef.current = autoRotate;
@@ -321,7 +431,6 @@ export function ScanCameraSession({
   const switchCamera = () => {
     const next = facing === "environment" ? "user" : "environment";
     setFacing(next);
-    displayQuadRef.current = null;
     setLiveQuad(null);
     setLiveDetected(false);
     void startCamera(next);
@@ -604,7 +713,6 @@ export function ScanCameraSession({
       if (queueRef.current.length > 0 || pumpingRef.current || editingRef.current) {
         stableRef.current = 0;
         previousQuadRef.current = null;
-        displayQuadRef.current = null;
         setSteady(0);
         setLiveQuad(null);
         setLiveDetected(false);
@@ -622,25 +730,13 @@ export function ScanCameraSession({
       try {
         const frame = await grabFrame(video, LIVE_FRAME_EDGE);
         if (!frame) return;
-        const found = await detectDocumentQuad(frame, "jpeg", target);
+        const found = await detectPageOutline(frame, "jpeg", target);
         if (!alive) return;
 
-        if (found.detected) {
-          // Blend with what is already on screen so the outline glides instead
-          // of jumping on every run.
-          const previous = displayQuadRef.current;
-          const smoothed = previous ? lerpQuad(previous, found.quad, OUTLINE_SMOOTHING) : found.quad;
-          displayQuadRef.current = smoothed;
-          setLiveQuad(smoothed);
-          setLiveDetected(true);
-        } else {
-          // Never draw an outline we did not find. The detector falls back to a
-          // plain inset for the editor, and showing that on the viewfinder would
-          // claim a lock that never happened.
-          displayQuadRef.current = null;
-          setLiveQuad(null);
-          setLiveDetected(false);
-        }
+        // The drawn outline eases towards this in its own animation frame, so
+        // a detector running a couple of times a second still looks smooth.
+        setLiveQuad(found.detected ? found.quad : null);
+        setLiveDetected(found.detected);
 
         const heldStill =
           found.detected &&
@@ -652,6 +748,7 @@ export function ScanCameraSession({
 
         if (
           modeRef.current === "auto" &&
+          performance.now() - autoArmedRef.current > AUTO_ARM_DELAY_MS &&
           stableRef.current >= STABLE_FRAMES &&
           performance.now() - lastCaptureRef.current > AUTO_CAPTURE_COOLDOWN_MS
         ) {
@@ -663,7 +760,6 @@ export function ScanCameraSession({
         }
       } catch {
         if (!alive) return;
-        displayQuadRef.current = null;
         setLiveQuad(null);
         setLiveDetected(false);
         stableRef.current = 0;
@@ -671,7 +767,9 @@ export function ScanCameraSession({
         setSteady(0);
       } finally {
         running = false;
-        if (alive) schedule(Math.max(0, LIVE_INTERVAL_MS - (performance.now() - started)));
+        // Always leave a gap, even when detection was fast — running these
+        // back-to-back on a phone starves the main thread and feels laggy.
+        if (alive) schedule(Math.max(LIVE_MIN_GAP_MS, LIVE_INTERVAL_MS - (performance.now() - started)));
       }
     };
 
@@ -720,6 +818,7 @@ export function ScanCameraSession({
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     void startCamera("environment");
+    void warmUpDetector();
     return () => {
       document.body.style.overflow = previousOverflow;
       stopStream();
@@ -772,11 +871,6 @@ export function ScanCameraSession({
     const height = frameHeight * scale;
     return { left: (stageWidth - width) / 2, top: (stageHeight - height) / 2, width, height };
   }, [stageSize, videoSize]);
-
-  const outline = useMemo(() => {
-    if (!liveQuad) return null;
-    return QUAD_CORNER_KEYS.map((key) => `${(liveQuad[key].x * 100).toFixed(2)},${(liveQuad[key].y * 100).toFixed(2)}`).join(" ");
-  }, [liveQuad]);
 
   const settled = steady >= STABLE_FRAMES;
   const statusPill = (() => {
@@ -839,7 +933,7 @@ export function ScanCameraSession({
   return (
     <>
       <div
-        className="fixed inset-0 z-[60] flex flex-col bg-[#0d1418] text-white"
+        className="fixed inset-0 z-[60] animate-fade-up flex flex-col bg-[#0d1418] text-white"
         role="dialog"
         aria-modal="true"
         aria-label="Scan with the camera"
@@ -984,34 +1078,8 @@ export function ScanCameraSession({
           )}
 
           {/* Live outline, drawn straight over the video — only once the detector really locks on */}
-          {cameraState === "live" && liveDetected && liveQuad && outline && overlayBox && (
-            <div
-              className="pointer-events-none absolute"
-              style={{ left: overlayBox.left, top: overlayBox.top, width: overlayBox.width, height: overlayBox.height }}
-              aria-hidden="true"
-            >
-              <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="h-full w-full">
-                <polygon
-                  points={outline}
-                  fill={settled ? "rgba(31,157,120,0.24)" : "rgba(126,230,198,0.12)"}
-                  stroke={settled ? "#3ee6b4" : "rgba(126,230,198,0.9)"}
-                  strokeWidth={settled ? 3 : 2}
-                  strokeLinejoin="round"
-                  strokeDasharray={settled ? undefined : "8 6"}
-                  vectorEffect="non-scaling-stroke"
-                />
-                {settled &&
-                  QUAD_CORNER_KEYS.map((key) => (
-                    <circle
-                      key={key}
-                      cx={liveQuad[key].x * 100}
-                      cy={liveQuad[key].y * 100}
-                      r="1.6"
-                      fill="#3ee6b4"
-                    />
-                  ))}
-              </svg>
-            </div>
+          {cameraState === "live" && liveDetected && (
+            <LiveOutline target={liveQuad} settled={settled} box={overlayBox} />
           )}
 
           {/* Status pill */}
@@ -1062,13 +1130,16 @@ export function ScanCameraSession({
               className="inline-flex rounded-full border border-white/20 bg-white/10 p-0.5 text-xs font-semibold"
               role="group"
               aria-label="Capture mode"
-            >
-              {(["single", "batch", "auto"] as CaptureMode[]).map((option) => (
+            >              {(["single", "batch", "auto"] as CaptureMode[]).map((option) => (
                 <button
                   key={option}
                   type="button"
                   aria-pressed={mode === option}
-                  onClick={() => setMode(option)}
+                  onClick={() => {
+                    setMode(option);
+                    // Auto may only start counting once the user picks it.
+                    if (option === "auto") autoArmedRef.current = performance.now();
+                  }}
                   className={cx(
                     "rounded-full px-3.5 py-1.5 transition",
                     mode === option ? "bg-white text-[#0d1418]" : "text-white/65 hover:text-white",
@@ -1079,6 +1150,13 @@ export function ScanCameraSession({
               ))}
             </div>
           </div>
+
+          {mode === "auto" && (
+            <p className="mx-auto mb-2.5 flex max-w-md items-center justify-center gap-1.5 rounded-full border border-[#f0c06a]/45 bg-[#f0c06a]/15 px-3 py-1.5 text-center text-[11px] font-semibold leading-snug text-[#f6d79a]">
+              <Icon name="sparkle" className="h-3.5 w-3.5 shrink-0" />
+              Auto-capture is ON — the shutter fires by itself. Tap Single to shoot manually.
+            </p>
+          )}
 
           <div className="mx-auto flex max-w-md items-center gap-3">
             <div className="flex flex-1 justify-start">

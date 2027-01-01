@@ -154,27 +154,28 @@ export function ToolDirectory() {
         <div className="space-y-9">
           {categoryGroups.map(({ category, tools }) => (
             <section key={category.id} aria-label={category.name}>
-              <div className="flex flex-col gap-2 border-b border-line pb-3 sm:flex-row sm:items-baseline sm:justify-between">
-                <div className="flex items-center gap-2.5">
-                  <Icon name={CATEGORY_ICON[category.id]} className="h-5 w-5 text-brand" />
-                  <h3 className="font-display text-2xl font-bold tracking-[-0.02em] text-ink">
-                    {category.name}
-                  </h3>
-                  <span className="text-xs font-medium tabular-nums text-ink-faint">
-                    {tools.length} {tools.length === 1 ? "tool" : "tools"}
-                  </span>
-                </div>
-                <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-                  <p className="text-sm text-ink-faint">{category.tagline}</p>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedCategory(category.id)}
-                    className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand hover:underline"
-                  >
-                    Show only this category
-                    <Icon name="arrowRight" className="h-4 w-4" />
-                  </button>
-                </div>
+              {/* Sticks under the site header, so the category grouping stays
+                  visible the whole way down a long list on a phone. */}
+              <div className="sticky top-16 z-20 flex items-center gap-2.5 border-b border-line bg-paper/95 py-2.5 backdrop-blur-sm">
+                <Icon name={CATEGORY_ICON[category.id]} className="h-5 w-5 shrink-0 text-brand" />
+                <h3 className="min-w-0 truncate font-display text-xl font-bold tracking-[-0.02em] text-ink sm:text-2xl">
+                  {category.name}
+                </h3>
+                <span className="shrink-0 text-xs font-medium tabular-nums text-ink-faint">
+                  {tools.length} {tools.length === 1 ? "tool" : "tools"}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 pt-3">
+                <p className="text-sm text-ink-faint">{category.tagline}</p>
+                <button
+                  type="button"
+                  onClick={() => setSelectedCategory(category.id)}
+                  className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand hover:underline"
+                >
+                  Show only this category
+                  <Icon name="arrowRight" className="h-4 w-4" />
+                </button>
               </div>
 
               <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">

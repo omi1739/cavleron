@@ -443,7 +443,7 @@ export function ScanPageEditor({
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex flex-col bg-[#0d1418] text-white"
+      className="fixed inset-0 z-[70] animate-fade-up flex flex-col bg-[#0d1418] text-white"
       role="dialog"
       aria-modal="true"
       aria-label="Adjust the page you just scanned"
@@ -941,7 +941,7 @@ export function ScanPageEditor({
       {/* Recognized text — opens over the crop screen, CamScanner-style */}
       {ocrOpen && (
         <div
-          className="fixed inset-0 z-[80] flex flex-col bg-[#0d1418] text-white"
+          className="fixed inset-0 z-[80] animate-fade-up flex flex-col bg-[#0d1418] text-white"
           role="dialog"
           aria-modal="true"
           aria-label="Recognized text"
