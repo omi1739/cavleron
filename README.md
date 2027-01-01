@@ -102,7 +102,6 @@ npm run dev        # http://localhost:3000
 | `npm run dev` | Development server |
 | `npm run build` | Syncs the PDF.js worker, runs the production build and writes the static site to `out/` |
 | `npm run preview` | Serve the exported `out/` folder locally (uses `npx serve`) |
-| `npm run deploy` | Build locally and deploy the static export with Wrangler (Cloudflare Workers Static Assets) |
 | `npm run typecheck` | TypeScript check without emitting files |
 | `npm run test` | Unit tests (Vitest) for pure helpers |
 | `npm run smoke` | End-to-end checks against the exported `out/` folder in real Chrome (run `npm run build` first) |
@@ -124,17 +123,6 @@ Two build steps exist for practical reasons and need no action on your side:
 4. Deploy. `public/_headers` is copied to `out/_headers` and applies security headers (CSP, `X-Content-Type-Options`, `Referrer-Policy`, etc.) on Cloudflare Pages and Netlify.
 
 Other hosts: upload the contents of `out/`. If your host does not read `_headers`, configure the same headers manually.
-
-### Deploying as a Cloudflare Worker
-
-The repository also ships `wrangler.jsonc`, which serves the same static `out/` folder through Cloudflare Workers Static Assets (no Worker script needed).
-
-- Worker name: `cavleron`
-- Build command: `npm run build` (also set as `build.command` in `wrangler.jsonc`)
-- Deploy command: `npx wrangler deploy` (or `npm run deploy`)
-- Assets directory: `out/`, with `404.html` used for missing routes
-
-If the project is connected to Git through **Workers Builds**, pushing to `main` rebuilds and deploys it automatically. You can remove the no-longer-needed build command from the Workers dashboard settings; Wrangler runs it automatically.
 
 ## Privacy and claims
 

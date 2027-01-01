@@ -11,8 +11,7 @@
     "test": "vitest run",
     "smoke": "node scripts/smoke.mjs",
     "smoke:camera": "node scripts/camera-smoke.mjs",
-    "preview": "npx serve out",
-    "deploy": "wrangler deploy"
+    "preview": "npx serve out"
   },
   "dependencies": {
     "@pdf-lib/fontkit": "^1.1.1",
@@ -38,7 +37,6 @@
     "tailwindcss": "^4.3.5",
     "tesseract.js": "^7.0.0",
     "typescript": "~5.9.3",
-    "vitest": "^4.0.0",
-    "wrangler": "^4.172.1"
+    "vitest": "^4.0.0"
   }
 }
