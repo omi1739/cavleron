@@ -1597,7 +1597,10 @@ await step("Reads metadata and page sizes, and flags the blank page in a mixed-s
   await page.getByText(/1 page looks blank:\s*2/).waitFor({ timeout: 60000 });
   assert((await page.getByText("0.000% ink").count()) >= 1, "blank page should report 0.000% ink");
   await page.getByText("Show ink coverage for all pages").click();
-  assert((await page.locator("details li").count()) === 3, "coverage details should list all 3 pages");
+  const coverageDetails = page
+    .locator("details")
+    .filter({ hasText: "Show ink coverage for all pages" });
+  assert((await coverageDetails.locator("li").count()) === 3, "coverage details should list all 3 pages");
   tracker.assertClean("pdf insights");
   await page.close();
 });

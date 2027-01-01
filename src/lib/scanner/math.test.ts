@@ -5,6 +5,7 @@ import {
   insetQuad,
   isConvexQuad,
   isUsableQuad,
+  lerpQuad,
   orderQuad,
   outputSizeForQuad,
   pixelsToQuad,
@@ -228,6 +229,28 @@ describe("suggestRotation", () => {
 
   it("ignores unknown source sizes", () => {
     expect(suggestRotation(insetQuad(0.1), 0, 0)).toBe(0);
+  });
+});
+
+describe("lerpQuad", () => {
+  it("returns the starting outline at 0 and the target at 1", () => {
+    const from = insetQuad(0.1);
+    const to = insetQuad(0.3);
+    expect(lerpQuad(from, to, 0)).toEqual(from);
+    expect(lerpQuad(from, to, 1)).toEqual(to);
+  });
+
+  it("blends halfway between the two outlines", () => {
+    const mid = lerpQuad(insetQuad(0), insetQuad(0.2), 0.5);
+    expect(mid.topLeft).toEqual({ x: 0.1, y: 0.1 });
+    expect(mid.bottomRight).toEqual({ x: 0.9, y: 0.9 });
+  });
+
+  it("clamps amounts outside 0–1", () => {
+    const from = insetQuad(0.1);
+    const to = insetQuad(0.3);
+    expect(lerpQuad(from, to, -5)).toEqual(from);
+    expect(lerpQuad(from, to, 5)).toEqual(to);
   });
 });
 

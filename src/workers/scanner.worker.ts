@@ -14,7 +14,17 @@
 import type * as OpenCvModule from "@techstark/opencv-js";
 import { FORMAT_LABEL, FORMAT_MIME, type OutputFormat } from "../lib/image/types";
 import { applyScanFilter } from "../lib/scanner/enhance";
-import { clampPoint, insetQuad, isUsableQuad, orderQuad, quadArea, quadToPixels, type Point } from "../lib/scanner/math";
+import {
+  clampPoint,
+  insetQuad,
+  isUsableQuad,
+  orderQuad,
+  outputSizeForQuad,
+  quadArea,
+  quadPoints,
+  quadToPixels,
+  type Point,
+} from "../lib/scanner/math";
 import {
   DETECT_MAX_EDGE,
   SCAN_MIN_QUAD_AREA,
@@ -114,12 +124,55 @@ interface Candidate {
   area: number;
 }
 
-function detectCandidate(cv: OpenCv, image: RgbaImage, target: ScanTarget): Candidate | null {
+type CvMat = InstanceType<OpenCv["Mat"]>;
+
+type DetectStrategy = "edges" | "adaptive";
+
+/**
+ * Shape the rectified page is expected to have in each mode. Scoring against it
+ * stops a large but wrong-shaped background rectangle from beating a real page
+ * that happens to sit slightly smaller in the frame.
+ */
+const TARGET_ASPECT: Record<ScanTarget, number> = {
+  document: 1.414, // A4 / US Letter
+  book: 1.414,
+  receipt: 2.6, // long thin strip
+  card: 1.586, // ID card
+};
+
+/** How much a quad looks like the page we are after: size × shape × centrality. */
+function scoreQuad(
+  quad: ReturnType<typeof insetQuad>,
+  share: number,
+  width: number,
+  height: number,
+  target: ScanTarget,
+): number {
+  const size = outputSizeForQuad(quadToPixels(quad, width, height));
+  const longest = Math.max(size.width, size.height);
+  const shortest = Math.max(1, Math.min(size.width, size.height));
+  const expected = Math.max(TARGET_ASPECT[target], 1 / TARGET_ASPECT[target]);
+  const shapeScore = 1 / (1 + Math.abs(Math.log(longest / shortest / expected)));
+
+  const points = quadPoints(quad);
+  const centreX = (points[0].x + points[1].x + points[2].x + points[3].x) / 4;
+  const centreY = (points[0].y + points[1].y + points[2].y + points[3].y) / 4;
+  const offCentre = Math.min(1, Math.hypot((centreX - 0.5) * 2, (centreY - 0.5) * 2) / 1.2);
+
+  return share * shapeScore * (0.7 + 0.3 * (1 - offCentre));
+}
+
+function detectCandidate(
+  cv: OpenCv,
+  image: RgbaImage,
+  target: ScanTarget,
+  strategy: DetectStrategy = "edges",
+): Candidate | null {
   const imageData = new ImageData(new Uint8ClampedArray(image.data), image.width, image.height);
   const src = cv.matFromImageData(imageData);
   const gray = new cv.Mat();
   const blurred = new cv.Mat();
-  const edges = new cv.Mat();
+  const edges: CvMat = new cv.Mat();
   const kernel = cv.Mat.ones(3, 3, cv.CV_8UC1);
   const dilated = new cv.Mat();
   const contours = new cv.MatVector();
@@ -128,7 +181,31 @@ function detectCandidate(cv: OpenCv, image: RgbaImage, target: ScanTarget): Cand
   try {
     cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY);
     cv.GaussianBlur(gray, blurred, new cv.Size(5, 5), 0, 0, cv.BORDER_DEFAULT);
-    cv.Canny(blurred, edges, 40, 130, 3, false);
+
+    if (strategy === "adaptive") {
+      // Follows local contrast instead of global thresholds — the pass that
+      // finds a page in uneven light, where any Canny threshold finds nothing.
+      cv.adaptiveThreshold(blurred, edges, 255, cv.ADAPTIVE_THRESH_GAUSSIAN_C, cv.THRESH_BINARY_INV, 15, 6);
+    } else {
+      // Two Canny passes: the photo as taken (the pass that has always run
+      // here), and a contrast-normalised copy, so a dim or backlit shot still
+      // produces edges worth following.
+      cv.Canny(blurred, edges, 40, 130, 3, false);
+      const equalized = new cv.Mat();
+      const equalizedBlur = new cv.Mat();
+      const edgesEqualized = new cv.Mat();
+      try {
+        cv.equalizeHist(gray, equalized);
+        cv.GaussianBlur(equalized, equalizedBlur, new cv.Size(5, 5), 0, 0, cv.BORDER_DEFAULT);
+        cv.Canny(equalizedBlur, edgesEqualized, 40, 130, 3, false);
+        cv.bitwise_or(edges, edgesEqualized, edges);
+      } finally {
+        equalized.delete();
+        equalizedBlur.delete();
+        edgesEqualized.delete();
+      }
+    }
+
     cv.dilate(edges, dilated, kernel);
     cv.findContours(dilated, contours, hierarchy, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE);
 
@@ -137,6 +214,7 @@ function detectCandidate(cv: OpenCv, image: RgbaImage, target: ScanTarget): Cand
     // Contours may sit slightly inside the true page edge, so filter a touch lower.
     const minShare = minArea * 0.9;
     let best: Candidate | null = null;
+    let bestScore = -1;
 
     for (let index = 0; index < contours.size(); index += 1) {
       const contour = contours.get(index);
@@ -166,7 +244,11 @@ function detectCandidate(cv: OpenCv, image: RgbaImage, target: ScanTarget): Cand
             const quad = orderQuad(points);
             if (!quad || !isUsableQuad(quad, minArea)) continue;
             const quadShare = quadArea(quad);
-            if (!best || quadShare > best.area) best = { quad, area: quadShare };
+            const score = scoreQuad(quad, quadShare, image.width, image.height, target);
+            if (score > bestScore) {
+              bestScore = score;
+              best = { quad, area: quadShare };
+            }
             break;
           } finally {
             approx.delete();
@@ -217,7 +299,9 @@ async function handleDetect(id: number, payload: DetectPayload): Promise<DetectR
 
   report(id, 58, "Looking for the page outline…");
   try {
-    const candidate = detectCandidate(cv, source, payload.target);
+    // Fast global pass first; the adaptive pass only runs when that fought back.
+    let candidate = detectCandidate(cv, source, payload.target);
+    if (!candidate) candidate = detectCandidate(cv, source, payload.target, "adaptive");
     if (!candidate) return fallbackDetect(payload.target, NO_OUTLINE_WARNING);
     return {
       quad: candidate.quad,

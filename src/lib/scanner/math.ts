@@ -155,6 +155,28 @@ export function suggestRotation(quad: Quad, width: number, height: number): 0 | 
   return size.width > size.height * 1.15 ? 90 : 0;
 }
 
+/**
+ * Linear interpolation between two outlines. The viewfinder runs detection a
+ * few times a second, so feeding the raw result straight to the screen makes
+ * the outline jump; blending it with the previous one lets it glide instead.
+ * `t` is clamped to 0–1, where 0 keeps `from` and 1 takes `to` entirely.
+ */
+export function lerpQuad(from: Quad, to: Quad, t: number): Quad {
+  const mix = clampUnit(t);
+  if (mix === 0) return from;
+  if (mix === 1) return to;
+  const mixAxis = (start: number, end: number) => start + (end - start) * mix;
+  return {
+    topLeft: { x: mixAxis(from.topLeft.x, to.topLeft.x), y: mixAxis(from.topLeft.y, to.topLeft.y) },
+    topRight: { x: mixAxis(from.topRight.x, to.topRight.x), y: mixAxis(from.topRight.y, to.topRight.y) },
+    bottomRight: {
+      x: mixAxis(from.bottomRight.x, to.bottomRight.x),
+      y: mixAxis(from.bottomRight.y, to.bottomRight.y),
+    },
+    bottomLeft: { x: mixAxis(from.bottomLeft.x, to.bottomLeft.x), y: mixAxis(from.bottomLeft.y, to.bottomLeft.y) },
+  };
+}
+
 /* ───────────────────────────── Homography ───────────────────────────── */
 
 function solveLinearSystem(matrix: number[][], vector: number[]): number[] | null {

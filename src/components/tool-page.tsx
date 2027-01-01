@@ -107,12 +107,15 @@ export function ToolPage({
         <div className="mt-8">{children}</div>
 
         <section className="mt-12 grid gap-8 lg:grid-cols-[1.55fr_1fr]">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-brand">How to use</p>
-            <h2 className="mt-2 font-display text-2xl font-medium text-ink">
+          <details className="group rounded border border-line bg-card">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-4 py-3.5 text-[15px] font-bold text-ink">
               How to use {tool.name}
-            </h2>
-            <ol className="mt-5 space-y-5">
+              <Icon
+                name="chevronDown"
+                className="h-4 w-4 shrink-0 text-ink-faint transition-transform group-open:rotate-180"
+              />
+            </summary>
+            <ol className="space-y-5 border-t border-line px-4 py-4">
               {visibleSteps.map((step, index) => (
                 <li key={step.title} className="flex gap-4">
                   <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full border border-brand/25 bg-brand-soft font-mono text-xs font-semibold text-brand-deep">
@@ -125,7 +128,7 @@ export function ToolPage({
                 </li>
               ))}
             </ol>
-          </div>
+          </details>
 
           <aside className="h-fit rounded border border-line bg-card p-5 shadow-card">
             <span className="grid h-10 w-10 place-items-center rounded-xl bg-brand text-white">
@@ -154,68 +157,76 @@ export function ToolPage({
 
         {faqs.length > 0 && (
           <section id="faq" className="mt-12">
-            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-brand">Questions</p>
-            <h2 className="mt-2 font-display text-2xl font-medium text-ink">
-              {tool.name} FAQ
-            </h2>
-            <div className="mt-5 divide-y divide-line overflow-hidden rounded border border-line bg-card">
-              {leadingFaqs.map((faq) => (
-                <details key={faq.question} className="group px-4 py-3.5 sm:px-5">
-                  <summary className="flex list-none items-center justify-between gap-4 rounded text-[14px] font-bold text-ink">
-                    {faq.question}
-                    <Icon
-                      name="chevronDown"
-                      className="h-4 w-4 shrink-0 text-ink-faint transition-transform group-open:rotate-180"
-                    />
-                  </summary>
-                  <p className="mt-2 max-w-3xl text-sm leading-relaxed text-ink-soft">{faq.answer}</p>
-                </details>
-              ))}
-            </div>
-            {extraFaqs.length > 0 && (
-              <details className="group mt-3 rounded border border-line bg-card px-4 py-3 sm:px-5">
-                <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-sm font-bold text-ink">
-                  More questions ({extraFaqs.length})
-                  <Icon
-                    name="chevronDown"
-                    className="h-4 w-4 shrink-0 text-ink-faint transition-transform group-open:rotate-180"
-                  />
-                </summary>
-                <div className="mt-3 divide-y divide-line border-t border-line">
-                  {extraFaqs.map((faq) => (
-                    <div key={faq.question} className="py-3">
-                      <p className="text-[14px] font-bold text-ink">{faq.question}</p>
-                      <p className="mt-1.5 max-w-3xl text-sm leading-relaxed text-ink-soft">{faq.answer}</p>
+            <details className="group rounded border border-line bg-card">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-4 py-3.5 text-[15px] font-bold text-ink">
+                Questions about {tool.name}
+                <Icon
+                  name="chevronDown"
+                  className="h-4 w-4 shrink-0 text-ink-faint transition-transform group-open:rotate-180"
+                />
+              </summary>
+              <div className="divide-y divide-line border-t border-line">
+                {leadingFaqs.map((faq) => (
+                  <details key={faq.question} className="group/faq px-4 py-3.5 sm:px-5">
+                    <summary className="flex list-none items-center justify-between gap-4 rounded text-[14px] font-bold text-ink">
+                      {faq.question}
+                      <Icon
+                        name="chevronDown"
+                        className="h-4 w-4 shrink-0 text-ink-faint transition-transform group-open/faq:rotate-180"
+                      />
+                    </summary>
+                    <p className="mt-2 max-w-3xl text-sm leading-relaxed text-ink-soft">{faq.answer}</p>
+                  </details>
+                ))}
+              </div>
+                {extraFaqs.length > 0 && (
+                  <details className="group/more border-t border-line px-4 py-3 sm:px-5">
+                    <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-sm font-bold text-ink">
+                      More questions ({extraFaqs.length})
+                      <Icon
+                        name="chevronDown"
+                        className="h-4 w-4 shrink-0 text-ink-faint transition-transform group-open/more:rotate-180"
+                      />
+                    </summary>
+                    <div className="mt-3 divide-y divide-line">
+                      {extraFaqs.map((faq) => (
+                        <div key={faq.question} className="py-3">
+                          <p className="text-[14px] font-bold text-ink">{faq.question}</p>
+                          <p className="mt-1.5 max-w-3xl text-sm leading-relaxed text-ink-soft">{faq.answer}</p>
+                        </div>
+                      ))}
                     </div>
-                  ))}
-                </div>
-              </details>
-            )}
+                  </details>
+                )}
+            </details>
           </section>
         )}
 
         {related.length > 0 && (
           <section className="mt-12">
-            <div className="flex flex-wrap items-end justify-between gap-3">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-brand">You might also like</p>
-                <h2 className="mt-2 font-display text-2xl font-medium text-ink">
-                  Related tools
-                </h2>
+            <details className="group rounded border border-line bg-card">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-4 py-3.5 text-[15px] font-bold text-ink">
+                Related tools
+                <Icon
+                  name="chevronDown"
+                  className="h-4 w-4 shrink-0 text-ink-faint transition-transform group-open:rotate-180"
+                />
+              </summary>
+              <div className="border-t border-line px-4 py-4">
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {related.map((item) => (
+                    <ToolCard key={item.slug} tool={item} showCategory />
+                  ))}
+                </div>
+                <Link
+                  href="/#tools"
+                  className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-brand underline decoration-brand/30 underline-offset-4 hover:text-brand-deep"
+                >
+                  All tools
+                  <Icon name="arrowRight" className="h-4 w-4" />
+                </Link>
               </div>
-              <Link
-                href="/#tools"
-                className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand underline decoration-brand/30 underline-offset-4 hover:text-brand-deep"
-              >
-                All tools
-                <Icon name="arrowRight" className="h-4 w-4" />
-              </Link>
-            </div>
-            <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {related.map((item) => (
-                <ToolCard key={item.slug} tool={item} showCategory />
-              ))}
-            </div>
+            </details>
           </section>
         )}
       </div>

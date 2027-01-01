@@ -12,6 +12,7 @@ import { EMPTY_MARKS, applyPageMarks, type PageMarks } from "@/lib/scanner/marks
 import {
   QUAD_CORNER_KEYS,
   insetQuad,
+  lerpQuad,
   quadArea,
   suggestRotation,
   type Quad,
@@ -24,7 +25,9 @@ const ACCEPT = "image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp";
 const MAX_SHOTS = LIMITS.MAX_IMAGES_TO_PDF;
 
 /** How long to wait between two live edge-detection runs. */
-const LIVE_INTERVAL_MS = 620;
+const LIVE_INTERVAL_MS = 450;
+/** How strongly the outline on screen blends towards the newest detection. */
+const OUTLINE_SMOOTHING = 0.45;
 /** Longest side of the viewfinder frame grabbed for live detection. */
 const LIVE_FRAME_EDGE = 720;
 /** Corner movement (normalised) below which two outlines count as the same. */
@@ -248,6 +251,8 @@ export function ScanCameraSession({
   const torchOnRef = useRef(torchOn);
   const stableRef = useRef(0);
   const previousQuadRef = useRef<Quad | null>(null);
+  /** The outline currently drawn on screen, smoothed so it glides instead of jumping. */
+  const displayQuadRef = useRef<Quad | null>(null);
   const lastCaptureRef = useRef(0);
   modeRef.current = mode;
   autoRotateRef.current = autoRotate;
@@ -316,6 +321,7 @@ export function ScanCameraSession({
   const switchCamera = () => {
     const next = facing === "environment" ? "user" : "environment";
     setFacing(next);
+    displayQuadRef.current = null;
     setLiveQuad(null);
     setLiveDetected(false);
     void startCamera(next);
@@ -598,6 +604,7 @@ export function ScanCameraSession({
       if (queueRef.current.length > 0 || pumpingRef.current || editingRef.current) {
         stableRef.current = 0;
         previousQuadRef.current = null;
+        displayQuadRef.current = null;
         setSteady(0);
         setLiveQuad(null);
         setLiveDetected(false);
@@ -618,8 +625,22 @@ export function ScanCameraSession({
         const found = await detectDocumentQuad(frame, "jpeg", target);
         if (!alive) return;
 
-        setLiveQuad(found.quad);
-        setLiveDetected(found.detected);
+        if (found.detected) {
+          // Blend with what is already on screen so the outline glides instead
+          // of jumping on every run.
+          const previous = displayQuadRef.current;
+          const smoothed = previous ? lerpQuad(previous, found.quad, OUTLINE_SMOOTHING) : found.quad;
+          displayQuadRef.current = smoothed;
+          setLiveQuad(smoothed);
+          setLiveDetected(true);
+        } else {
+          // Never draw an outline we did not find. The detector falls back to a
+          // plain inset for the editor, and showing that on the viewfinder would
+          // claim a lock that never happened.
+          displayQuadRef.current = null;
+          setLiveQuad(null);
+          setLiveDetected(false);
+        }
 
         const heldStill =
           found.detected &&
@@ -642,6 +663,7 @@ export function ScanCameraSession({
         }
       } catch {
         if (!alive) return;
+        displayQuadRef.current = null;
         setLiveQuad(null);
         setLiveDetected(false);
         stableRef.current = 0;
@@ -961,8 +983,8 @@ export function ScanCameraSession({
             </div>
           )}
 
-          {/* Live outline drawn straight over the video frame */}
-          {cameraState === "live" && liveQuad && outline && overlayBox && (
+          {/* Live outline, drawn straight over the video — only once the detector really locks on */}
+          {cameraState === "live" && liveDetected && liveQuad && outline && overlayBox && (
             <div
               className="pointer-events-none absolute"
               style={{ left: overlayBox.left, top: overlayBox.top, width: overlayBox.width, height: overlayBox.height }}
@@ -971,23 +993,23 @@ export function ScanCameraSession({
               <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="h-full w-full">
                 <polygon
                   points={outline}
-                  fill={settled ? "rgba(31,157,120,0.22)" : "rgba(126,230,198,0.12)"}
-                  stroke={settled ? "#3ee6b4" : "rgba(255,255,255,0.9)"}
-                  strokeWidth="2.5"
+                  fill={settled ? "rgba(31,157,120,0.24)" : "rgba(126,230,198,0.12)"}
+                  stroke={settled ? "#3ee6b4" : "rgba(126,230,198,0.9)"}
+                  strokeWidth={settled ? 3 : 2}
                   strokeLinejoin="round"
-                  strokeDasharray={settled ? undefined : "7 7"}
+                  strokeDasharray={settled ? undefined : "8 6"}
                   vectorEffect="non-scaling-stroke"
                 />
-                {QUAD_CORNER_KEYS.map((key) => (
-                  <circle
-                    key={key}
-                    cx={liveQuad[key].x * 100}
-                    cy={liveQuad[key].y * 100}
-                    r="1.4"
-                    fill={settled ? "#3ee6b4" : "#ffffff"}
-                    vectorEffect="non-scaling-stroke"
-                  />
-                ))}
+                {settled &&
+                  QUAD_CORNER_KEYS.map((key) => (
+                    <circle
+                      key={key}
+                      cx={liveQuad[key].x * 100}
+                      cy={liveQuad[key].y * 100}
+                      r="1.6"
+                      fill="#3ee6b4"
+                    />
+                  ))}
               </svg>
             </div>
           )}

@@ -405,6 +405,59 @@ await step("Builds a PDF from the camera captures", async () => {
   assert(download.suggestedFilename().endsWith(".pdf"), "not a PDF filename");
 });
 
+await step("Document scanner uses the same full-screen camera", async () => {
+  const docPage = await context.newPage();
+  const docErrors = [];
+  docPage.on("pageerror", (error) => docErrors.push(`pageerror: ${error.message}`));
+  docPage.on("console", (message) => {
+    if (message.type() === "error") docErrors.push(`console.error: ${message.text()}`);
+  });
+  try {
+    await docPage.goto(`${BASE}/document-scanner/`, { waitUntil: "load" });
+    await docPage.getByRole("button", { name: "Scan with camera" }).first().click();
+    const session = docPage.getByRole("dialog", { name: "Scan with the camera" });
+    await session.waitFor({ timeout: 15000 });
+    await docPage.waitForFunction(
+      () => {
+        const video = document.querySelector('[role="dialog"] video');
+        return Boolean(video && video.videoWidth > 0);
+      },
+      null,
+      { timeout: 20000 },
+    );
+    const modes = await docPage
+      .getByRole("group", { name: "Capture mode" })
+      .getByRole("button")
+      .allTextContents();
+    assert(modes.join("|") === "Single|Batch|Auto", `document scanner modes: ${modes.join("|")}`);
+
+    // Single mode: the shutter opens the crop screen with the outline already found.
+    await docPage.getByRole("button", { name: "Capture photo", exact: true }).click();
+    const editor = docPage.getByRole("dialog", { name: "Adjust the page you just scanned" });
+    await editor.waitFor({ timeout: 15000 });
+    await docPage.waitForFunction(
+      () => {
+        const button = [...document.querySelectorAll('[role="dialog"] button')].find(
+          (node) => node.textContent?.trim() === "Save page",
+        );
+        return Boolean(button && !button.disabled);
+      },
+      null,
+      { timeout: 60000 },
+    );
+    await editor.getByRole("button", { name: "Save page" }).click();
+    await editor.waitFor({ state: "hidden", timeout: 30000 });
+
+    // Done hands the corrected page to the document scanner's page list.
+    await docPage.getByRole("button", { name: "Done (1)" }).last().click();
+    await session.waitFor({ state: "hidden", timeout: 15000 });
+    await docPage.getByText("1 page scanned").waitFor({ timeout: 60000 });
+    assert(docErrors.length === 0, `document scanner camera errors:\n          ${docErrors.join("\n          ")}`);
+  } finally {
+    await docPage.close();
+  }
+});
+
 await step("The camera ran without logging browser errors", async () => {
   assert(errors.length === 0, `browser errors:\n          ${errors.join("\n          ")}`);
 });
