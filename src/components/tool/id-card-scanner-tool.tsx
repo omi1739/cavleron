@@ -4,9 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { Alert, Button, Field, ProgressBar, Segmented, Spinner } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { CameraCapture } from "@/components/tool/camera-capture";
-import { DownloadReady } from "@/components/tool/download-ready";
+import { DownloadReady, DownloadReadyDialog } from "@/components/tool/download-ready";
+import { InAppBrowserNotice } from "@/components/tool/in-app-browser-notice";
 import { FileDropzone } from "@/components/tool/file-dropzone";
-import { downloadBlob } from "@/lib/download";
+import { autoDownloadBlob } from "@/lib/download";
 import { getErrorMessage } from "@/lib/errors";
 import { IMAGE_LABEL, inspectImage, validateImageFile, type ImageKind } from "@/lib/files";
 import { formatBytes } from "@/lib/format";
@@ -78,6 +79,7 @@ export function IdCardScannerTool() {
   const [exportProgress, setExportProgress] = useState(0);
   const [exportLabel, setExportLabel] = useState<string | undefined>(undefined);
   const [result, setResult] = useState<{ blob: Blob; url: string; pageCount: number; size: number } | null>(null);
+  const [readyDialogOpen, setReadyDialogOpen] = useState(false);
 
   const urlsRef = useRef<Set<string>>(new Set());
   const tokensRef = useRef<Record<SideKey, number>>({ front: 0, back: 0 });
@@ -144,6 +146,7 @@ export function IdCardScannerTool() {
   const loadSide = async (key: SideKey, file: File) => {
     setError(null);
     setResult(null);
+    setReadyDialogOpen(false);
     try {
       const validated = await validateImageFile(file);
       const info = await inspectImage(file, validated.kind);
@@ -225,12 +228,14 @@ export function IdCardScannerTool() {
     }
     setSides((current) => ({ ...current, [key]: null }));
     setResult(null);
+    setReadyDialogOpen(false);
   };
 
   const createPdf = async () => {
     if (!front || exporting) return;
     setError(null);
     setResult(null);
+    setReadyDialogOpen(false);
     setExporting(true);
     setExportProgress(0);
     setExportLabel("Preparing the card…");
@@ -274,8 +279,11 @@ export function IdCardScannerTool() {
       releaseUrl(result?.url);
       setResult({ blob: pdf.blob, url, pageCount: pdf.pageCount, size: pdf.size });
       setExportProgress(100);
-      // Downloading the PDF saves it immediately; the ready card keeps a repeat button.
-      downloadBlob(pdf.blob, "id-card.pdf");
+      // Try an immediate download on browsers that allow it, and always open
+      // the ready sheet so a fresh tap can save on phones that block async
+      // downloads.
+      autoDownloadBlob(pdf.blob, "id-card.pdf");
+      setReadyDialogOpen(true);
     } catch (err) {
       if (!isCancelled(err)) {
         setError(
@@ -387,6 +395,7 @@ export function IdCardScannerTool() {
 
   return (
     <div className="space-y-4">
+      <InAppBrowserNotice />
       {error && (
         <Alert tone="error" title="Could not finish that">
           {error}
@@ -531,7 +540,7 @@ export function IdCardScannerTool() {
           )}
         </div>
 
-        {result && (
+        {result && !readyDialogOpen && (
           <DownloadReady
             url={result.url}
             blob={result.blob}
@@ -543,6 +552,19 @@ export function IdCardScannerTool() {
           />
         )}
       </section>
+
+      {result && readyDialogOpen && (
+        <DownloadReadyDialog
+          url={result.url}
+          blob={result.blob}
+          filename="id-card.pdf"
+          title="Your ID card PDF is ready"
+          downloadLabel="Download PDF"
+          meta={`${result.pageCount} ${result.pageCount === 1 ? "page" : "pages"} · ${formatBytes(result.size)}`}
+          showOpen
+          onClose={() => setReadyDialogOpen(false)}
+        />
+      )}
     </div>
   );
 }

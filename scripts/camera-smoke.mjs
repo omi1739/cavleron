@@ -301,6 +301,23 @@ async function settleShots(timeout = 60000) {
   return after;
 }
 
+/** Close the full-screen "file is ready" sheet after checking its native download link. */
+async function closeReadyDialog(expectedTitle) {
+  const sheet = page
+    .getByRole("dialog")
+    .filter({ has: page.getByRole("button", { name: "Done", exact: true }) });
+  await sheet.waitFor({ timeout: 30000 });
+  if (expectedTitle) {
+    const label = await sheet.getAttribute("aria-label");
+    assert(label === expectedTitle, `expected ready sheet "${expectedTitle}", got "${label}"`);
+  }
+  const link = sheet.getByRole("link", { name: /^Download / }).first();
+  const href = await link.getAttribute("href");
+  assert(Boolean(href && href.startsWith("blob:")), "ready sheet download link is not a blob URL");
+  await sheet.getByRole("button", { name: "Done", exact: true }).click();
+  await sheet.waitFor({ state: "hidden", timeout: 10000 });
+}
+
 /* ───────────────────────────── Browser ───────────────────────────── */
 
 await rm(WORK, { recursive: true, force: true });
@@ -504,7 +521,14 @@ await step("Download as PDF/JPG/PNG save the captured pages straight away", asyn
   assert(pdfBytes.subarray(0, 5).toString("ascii") === "%PDF-", "missing PDF header");
   assert(pdfDownload.suggestedFilename().endsWith(".pdf"), "not a PDF filename");
   await page.getByText("Your PDF is ready").waitFor({ timeout: 60000 });
-  await page.getByRole("link", { name: /^Download PDF$/ }).waitFor({ timeout: 10000 });
+  const readySheet = page.getByRole("dialog", { name: "Your PDF is ready" });
+  await readySheet.waitFor({ timeout: 15000 });
+  // A fresh tap on the sheet's own native link must download the PDF too.
+  const freshPromise = page.waitForEvent("download", { timeout: 30000 });
+  await readySheet.getByRole("link", { name: /^Download PDF$/ }).click();
+  const freshDownload = await freshPromise;
+  assert(freshDownload.suggestedFilename().endsWith(".pdf"), "ready sheet did not download a PDF");
+  await closeReadyDialog("Your PDF is ready");
 
   // Multiple images download as one ZIP archive: check both image formats.
   for (const [label, extension] of [
@@ -524,6 +548,7 @@ await step("Download as PDF/JPG/PNG save the captured pages straight away", asyn
     } else {
       assert(name.toLowerCase().endsWith(`.${extension}`), `unexpected ${label} filename ${name}`);
     }
+    await closeReadyDialog();
   }
 });
 

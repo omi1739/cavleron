@@ -5,13 +5,16 @@ import { sanitizeFilename } from "./format";
  *
  * The anchor is kept in the DOM (off-screen, not display:none) for a short
  * while because mobile Safari can silently cancel a blob download if the
- * anchor is hidden or removed synchronously inside the click.
+ * anchor is hidden or removed synchronously inside the click. `target` is set
+ * so a browser that ignores `download` opens the file in a new tab instead of
+ * replacing the tool page.
  */
 export function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
   anchor.download = sanitizeFilename(filename, "download");
+  anchor.target = "_blank";
   anchor.rel = "noopener";
   anchor.style.position = "fixed";
   anchor.style.left = "-9999px";
@@ -26,6 +29,16 @@ export function downloadBlob(blob: Blob, filename: string): void {
     anchor.remove();
     URL.revokeObjectURL(url);
   }, 30_000);
+}
+
+/**
+ * Attempt an automatic download only where browsers reliably allow it after
+ * async work (desktop). On phones, tablets and in-app browsers the export UI
+ * shows a full-screen "ready" sheet instead, and a fresh tap on its native
+ * download / share button performs the save without being silently blocked.
+ */
+export function autoDownloadBlob(blob: Blob, filename: string): void {
+  if (!prefersNativeShare()) downloadBlob(blob, filename);
 }
 
 export function downloadText(text: string, filename: string, type = "text/plain;charset=utf-8"): void {
@@ -43,6 +56,80 @@ export async function downloadBlobsSequentially(
     if (index < items.length - 1) {
       await new Promise((resolve) => window.setTimeout(resolve, gapMs));
     }
+  }
+}
+
+const IN_APP_BROWSER_PATTERN =
+  /FBAN|FBAV|FB_IAB|Instagram|Line\/|MicroMessenger|; wv\)|WebView|Twitter|Telegram|Viber|WhatsApp|Snapchat|TikTok|BytedanceWebview|musical_ly|LinkedInApp|Pinterest|GSA\/|imo\b/i;
+
+/**
+ * True for the built-in WebViews of apps such as Facebook, Messenger,
+ * Instagram, Telegram, WhatsApp, Viber, LINE, X/Twitter, TikTok, LinkedIn,
+ * Snapchat, Pinterest and the Google app. Those WebViews usually block blob
+ * downloads, so the UI offers Share / Save and an external-browser hint.
+ */
+export function looksLikeInAppBrowser(userAgent: string): boolean {
+  if (!userAgent) return false;
+  return IN_APP_BROWSER_PATTERN.test(userAgent);
+}
+
+export function isInAppBrowser(): boolean {
+  if (typeof navigator === "undefined") return false;
+  return looksLikeInAppBrowser(navigator.userAgent || "");
+}
+
+export function isTouchDevice(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return (navigator.maxTouchPoints ?? 0) > 0 || window.matchMedia("(pointer: coarse)").matches;
+  } catch {
+    return false;
+  }
+}
+
+export function isStandalonePwa(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return (
+      window.matchMedia("(display-mode: standalone)").matches ||
+      (navigator as Navigator & { standalone?: boolean }).standalone === true
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** True when the native share/save sheet is usually the most reliable way to save a file. */
+export function prefersNativeShare(): boolean {
+  return isInAppBrowser() || isStandalonePwa() || isTouchDevice();
+}
+
+/** Copy text to the clipboard with a legacy fallback for older WebViews. */
+export async function copyTextToClipboard(text: string): Promise<boolean> {
+  try {
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Permission denied or insecure context — try the legacy path below.
+  }
+  try {
+    if (typeof document === "undefined") return false;
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.left = "-9999px";
+    area.style.top = "0";
+    document.body.appendChild(area);
+    area.select();
+    area.setSelectionRange(0, text.length);
+    const ok = document.execCommand("copy");
+    area.remove();
+    return ok;
+  } catch {
+    return false;
   }
 }
 

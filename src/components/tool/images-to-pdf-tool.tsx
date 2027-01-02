@@ -4,9 +4,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, IconButton, ProgressBar, Segmented, Alert } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { FileDropzone } from "@/components/tool/file-dropzone";
-import { DownloadReady } from "@/components/tool/download-ready";
+import { DownloadReady, DownloadReadyDialog } from "@/components/tool/download-ready";
+import { InAppBrowserNotice } from "@/components/tool/in-app-browser-notice";
 import { ScanCameraSession } from "@/components/tool/scan-camera-session";
-import { downloadBlob } from "@/lib/download";
+import { autoDownloadBlob } from "@/lib/download";
 import { getErrorMessage } from "@/lib/errors";
 import { IMAGE_LABEL, LIMITS, inspectImage, validateImageFile, type ImageKind } from "@/lib/files";
 import { normalizeAngle } from "@/lib/image/math";
@@ -175,6 +176,8 @@ export function ImagesToPdfTool() {
   const [progressLabel, setProgressLabel] = useState("");
   const [result, setResult] = useState<ExportResult | null>(null);
   const [resultUrl, setResultUrl] = useState<string | null>(null);
+  /** Which finished file the full-screen "ready" dialog is showing. */
+  const [readyDialog, setReadyDialog] = useState<"pdf" | "image" | null>(null);
   const [imageResult, setImageResult] = useState<{
     blob: Blob;
     url: string;
@@ -285,6 +288,7 @@ export function ImagesToPdfTool() {
     setItems([]);
     setIssues([]);
     setResult(null);
+    setReadyDialog(null);
     setError(null);
   };
 
@@ -292,6 +296,7 @@ export function ImagesToPdfTool() {
     if (items.length === 0 || running) return;
     setError(null);
     setResult(null);
+    setReadyDialog(null);
     cancelRef.current = false;
     setRunning(true);
     setProgress(0);
@@ -333,9 +338,11 @@ export function ImagesToPdfTool() {
         size: exported.size,
         signature: signatureAtStart,
       });
-      // Download as PDF saves the file right away; the ready card below still
-      // offers a Download PDF button for downloading it again.
-      downloadBlob(exported.blob, filename);
+      // Try an immediate download on browsers that allow it, and always open
+      // the ready sheet so a fresh tap can save on phones that block async
+      // downloads.
+      autoDownloadBlob(exported.blob, filename);
+      setReadyDialog("pdf");
     } catch (err) {
       const cancelled = err instanceof Error && (err as { code?: string }).code === "cancelled";
       if (!cancelled && !cancelRef.current) {
@@ -356,6 +363,7 @@ export function ImagesToPdfTool() {
   const downloadImages = async (format: "jpeg" | "png") => {
     if (items.length === 0 || downloadingImages || running) return;
     setError(null);
+    setReadyDialog(null);
     setDownloadingImages(format);
     const list = items;
     try {
@@ -395,7 +403,8 @@ export function ImagesToPdfTool() {
       }
       const url = URL.createObjectURL(blob);
       setImageResult({ blob, url, filename, title, downloadLabel, meta });
-      downloadBlob(blob, filename);
+      autoDownloadBlob(blob, filename);
+      setReadyDialog("image");
     } catch (err) {
       setError(
         getErrorMessage(
@@ -410,6 +419,7 @@ export function ImagesToPdfTool() {
 
   return (
     <div className="space-y-4">
+      <InAppBrowserNotice />
       {issues.length > 0 && (
         <Alert
           tone="warning"
@@ -626,7 +636,7 @@ export function ImagesToPdfTool() {
                     Pages changed — download the PDF again to include your changes.
                   </p>
                 )}
-                {resultUrl && (
+                {resultUrl && readyDialog !== "pdf" && (
                   <DownloadReady
                     url={resultUrl}
                     blob={result.blob}
@@ -640,7 +650,7 @@ export function ImagesToPdfTool() {
               </div>
             )}
 
-            {imageResult && (
+            {imageResult && readyDialog !== "image" && (
               <DownloadReady
                 url={imageResult.url}
                 blob={imageResult.blob}
@@ -714,6 +724,32 @@ export function ImagesToPdfTool() {
             </p>
           </section>
         </div>
+      )}
+
+      {result && resultUrl && readyDialog === "pdf" && (
+        <DownloadReadyDialog
+          url={resultUrl}
+          blob={result.blob}
+          filename={items.length === 1 ? "image-to-pdf.pdf" : "images-to-pdf.pdf"}
+          title="Your PDF is ready"
+          downloadLabel="Download PDF"
+          meta={`${result.pageCount} ${result.pageCount === 1 ? "page" : "pages"} · ${formatBytes(result.size)}`}
+          showOpen
+          onClose={() => setReadyDialog(null)}
+        />
+      )}
+
+      {imageResult && readyDialog === "image" && (
+        <DownloadReadyDialog
+          url={imageResult.url}
+          blob={imageResult.blob}
+          filename={imageResult.filename}
+          title={imageResult.title}
+          downloadLabel={imageResult.downloadLabel}
+          meta={imageResult.meta}
+          showOpen
+          onClose={() => setReadyDialog(null)}
+        />
       )}
 
       {scanning && (

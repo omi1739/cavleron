@@ -583,6 +583,29 @@ async function downloadByClick(page, locator, timeout = 30000) {
   return { suggested, file, bytes: await readFile(file) };
 }
 
+/**
+ * Closes the full-screen "file is ready" sheet after checking it exposes a
+ * real native download link (a threshold tap target for mobile browsers that
+ * ignore programmatic downloads after async work).
+ */
+async function closeReadyDialog(page, expectedTitle) {
+  const dialog = page
+    .getByRole("dialog")
+    .filter({ has: page.getByRole("button", { name: "Done", exact: true }) });
+  await dialog.waitFor({ timeout: 30000 });
+  if (expectedTitle) {
+    const label = await dialog.getAttribute("aria-label");
+    assert(label === expectedTitle, `expected ready dialog "${expectedTitle}", got "${label}"`);
+  }
+  const link = dialog.getByRole("link", { name: /^Download / }).first();
+  const href = await link.getAttribute("href");
+  const download = await link.getAttribute("download");
+  assert(href?.startsWith("blob:"), "ready dialog download link is not a blob URL");
+  assert(Boolean(download && download.length > 0), "ready dialog download link has no filename");
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
+  await dialog.waitFor({ state: "hidden", timeout: 10000 });
+}
+
 function segment(page, groupName, optionName) {
   return page.getByRole("group", { name: groupName }).getByRole("button", { name: optionName, exact: true });
 }
@@ -927,6 +950,14 @@ await step("Builds an A4 PDF from 3 reordered/rotated images and checks page geo
   assert(dl.suggested.endsWith(".pdf"), "not a PDF filename");
   assert(dl.bytes.subarray(0, 5).toString("ascii") === "%PDF-", "missing PDF header");
 
+  // The ready sheet's own native link must download without any async work.
+  const readyDialog = page.getByRole("dialog", { name: "Your PDF is ready" });
+  await readyDialog.waitFor({ timeout: 30000 });
+  const again = await downloadByClick(page, readyDialog.getByRole("link", { name: "Download PDF", exact: true }));
+  assert(again.suggested.endsWith(".pdf"), "ready dialog PDF has no .pdf filename");
+  assert(again.bytes.subarray(0, 5).toString("ascii") === "%PDF-", "ready dialog PDF missing header");
+  await closeReadyDialog(page, "Your PDF is ready");
+
   const pdf = await PDFDocument.load(dl.bytes);
   assert(pdf.getPageCount() === 3, `expected 3 pages, got ${pdf.getPageCount()}`);
   const sizes = pdf.getPages().map((p) => p.getSize());
@@ -948,6 +979,7 @@ await step("Original page size + no margins + reorder embeds images in the chose
   await segment(page, "Image quality", "Original").click();
   const dl = await downloadByClick(page, page.getByRole("button", { name: "Download as PDF", exact: true }));
   await page.getByText("Your PDF is ready").waitFor({ timeout: 30000 });
+  await closeReadyDialog(page, "Your PDF is ready");
   const pdf = await PDFDocument.load(dl.bytes);
   const sizes = pdf.getPages().map((p) => p.getSize());
   // 96 DPI → 0.75 pt per pixel
@@ -984,6 +1016,135 @@ await step("Original page size + no margins + reorder embeds images in the chose
     assert(zip.bytes[0] === 0x50 && zip.bytes[1] === 0x4b, `${label}: not a ZIP archive`);
     const text = zip.bytes.toString("latin1");
     assert(text.includes(ext), `${label}: archive should contain ${ext} entries`);
+    await closeReadyDialog(page);
+  }
+});
+
+console.log("\nMobile export");
+await step("Phone browsers get a full-screen ready sheet with Share / Save first and in-app guidance", async () => {
+  const mobileContext = await browser.newContext({
+    acceptDownloads: true,
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+    userAgent:
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 [FBAN/FBIOS;FBAV/462.0.0.0]",
+    serviceWorkers: "block",
+  });
+  await mobileContext.addInitScript(() => {
+    window.__shares = [];
+    window.__copied = "";
+    Object.defineProperty(navigator, "share", {
+      configurable: true,
+      value: async (data) => {
+        window.__shares.push(
+          (data.files ?? []).map((file) => ({ name: file.name, type: file.type, size: file.size })),
+        );
+      },
+    });
+    Object.defineProperty(navigator, "canShare", {
+      configurable: true,
+      value: (data) => Boolean(data && data.files && data.files.length > 0),
+    });
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (text) => {
+          window.__copied = text;
+        },
+      },
+    });
+  });
+  const mobile = await mobileContext.newPage();
+  const failures = [];
+  mobile.on("pageerror", (error) => failures.push(`pageerror: ${error.message}`));
+  mobile.on("console", (message) => {
+    if (message.type() === "error") failures.push(`console.error: ${message.text()}`);
+  });
+  try {
+    await mobile.goto(`${BASE}/image-to-pdf/`, { waitUntil: "load" });
+    await mobile.getByText("Open this page in Chrome or Safari").waitFor({ timeout: 15000 });
+    await mobile.getByRole("button", { name: "Copy link", exact: true }).click();
+    await mobile.getByRole("button", { name: "Link copied", exact: true }).waitFor({ timeout: 5000 });
+    assert(
+      (await mobile.evaluate(() => window.__copied)).includes("/image-to-pdf/"),
+      "copy link did not copy the page URL",
+    );
+
+    await upload(mobile, FILES.photo);
+    await mobile.getByText("Pages in your PDF").waitFor({ timeout: 15000 });
+    await mobile.getByRole("button", { name: "Download as PDF", exact: true }).click();
+    const sheet = mobile.getByRole("dialog", { name: "Your PDF is ready" });
+    await sheet.waitFor({ timeout: 30000 });
+    await sheet.getByRole("button", { name: "Share / Save", exact: true }).waitFor({ timeout: 10000 });
+    const layout = await sheet.evaluate((node) => {
+      const shareButton = [...node.querySelectorAll("button")].find(
+        (button) => button.textContent?.trim() === "Share / Save",
+      );
+      const downloadLink = [...node.querySelectorAll("a")].find(
+        (link) => link.textContent?.trim() === "Download PDF",
+      );
+      const rect = (shareButton ?? downloadLink)?.getBoundingClientRect();
+      return {
+        hasShare: Boolean(shareButton),
+        hasDownload: Boolean(downloadLink),
+        shareFirst: Boolean(
+          shareButton &&
+            downloadLink &&
+            shareButton.compareDocumentPosition(downloadLink) & Node.DOCUMENT_POSITION_FOLLOWING,
+        ),
+        sharePrimary: Boolean(shareButton?.className.includes("bg-brand-solid")),
+        downloadHref: downloadLink?.getAttribute("href") ?? "",
+        downloadName: downloadLink?.getAttribute("download") ?? "",
+        actionBottom: rect ? rect.bottom : 99999,
+        viewportHeight: window.innerHeight,
+        viewportWidth: window.innerWidth,
+        scrollWidth: document.documentElement.scrollWidth,
+      };
+    });
+    assert(layout.hasShare && layout.hasDownload, "ready sheet is missing Share / Save or Download PDF");
+    assert(layout.shareFirst && layout.sharePrimary, "Share / Save should be the primary action on a phone");
+    assert(layout.downloadHref.startsWith("blob:"), "mobile download link is not a blob URL");
+    assert(layout.downloadName === "image-to-pdf.pdf", `unexpected download filename ${layout.downloadName}`);
+    assert(
+      layout.actionBottom <= layout.viewportHeight + 1,
+      `primary action is below the fold (${layout.actionBottom} > ${layout.viewportHeight})`,
+    );
+    assert(
+      layout.scrollWidth <= layout.viewportWidth + 1,
+      `ready sheet overflows horizontally (${layout.scrollWidth})`,
+    );
+
+    await sheet.getByRole("button", { name: "Share / Save", exact: true }).click();
+    await until(
+      async () => (await mobile.evaluate(() => window.__shares.length)) > 0,
+      { timeout: 5000, message: "navigator.share to be called" },
+    );
+    const shares = await mobile.evaluate(() => window.__shares);
+    assert(shares.length === 1 && shares[0].length === 1, `expected one shared file, got ${JSON.stringify(shares)}`);
+    assert(
+      shares[0][0].name === "image-to-pdf.pdf" && shares[0][0].type === "application/pdf",
+      `unexpected shared file ${JSON.stringify(shares[0][0])}`,
+    );
+    assert(shares[0][0].size > 0, "shared PDF is empty");
+
+    // The fresh tap on the sheet's native download link also works on a phone.
+    const tapped = await downloadByClick(mobile, sheet.getByRole("link", { name: "Download PDF", exact: true }));
+    assert(tapped.suggested === "image-to-pdf.pdf", `unexpected mobile download filename ${tapped.suggested}`);
+    assert(tapped.bytes.subarray(0, 5).toString("ascii") === "%PDF-", "mobile tapped PDF missing header");
+
+    await sheet.getByRole("button", { name: "Copy page link", exact: true }).click();
+    await sheet.getByRole("button", { name: "Page link copied", exact: true }).waitFor({ timeout: 5000 });
+    assert(
+      (await mobile.evaluate(() => window.__copied)).includes("/image-to-pdf/"),
+      "ready sheet did not copy the page URL",
+    );
+
+    await sheet.getByRole("button", { name: "Done", exact: true }).click();
+    await sheet.waitFor({ state: "hidden", timeout: 10000 });
+    assert(failures.length === 0, `mobile export logged errors:\n          ${failures.join("\n          ")}`);
+  } finally {
+    await mobileContext.close();
   }
 });
 
@@ -1631,12 +1792,15 @@ await step("Detects a page, corrects perspective, enhances it and exports a 1-pa
   const jpg = await downloadByClick(page, page.getByRole("button", { name: "Download as JPG", exact: true }));
   assert(jpg.suggested.toLowerCase().endsWith(".jpg"), `unexpected JPG filename ${jpg.suggested}`);
   assert(jpg.bytes[0] === 0xff && jpg.bytes[1] === 0xd8, "JPG download is not a JPEG");
+  await closeReadyDialog(page, "Your JPG image is ready");
   const png = await downloadByClick(page, page.getByRole("button", { name: "Download as PNG", exact: true }));
   assert(png.suggested.toLowerCase().endsWith(".png"), `unexpected PNG filename ${png.suggested}`);
   assert(isPng(png.bytes), "PNG download is not a PNG");
+  await closeReadyDialog(page, "Your PNG image is ready");
 
   const dl = await downloadByClick(page, page.getByRole("button", { name: "Download as PDF", exact: true }));
   await page.getByText("Your PDF is ready").waitFor({ timeout: 60000 });
+  await closeReadyDialog(page, "Your PDF is ready");
   assert(dl.suggested.endsWith(".pdf"), `unexpected filename ${dl.suggested}`);
   assert(dl.bytes.subarray(0, 5).toString("ascii") === "%PDF-", "missing PDF header");
   const pdf = await PDFDocument.load(dl.bytes);
@@ -1661,6 +1825,7 @@ await step("ID card scanner cleans a card photo and exports a 1-page PDF", async
   await page.locator('img[alt="Corrected front of the card"]').waitFor({ timeout: 90000 });
   const dl = await downloadByClick(page, page.getByRole("button", { name: "Download as PDF", exact: true }));
   await page.getByText("Your ID card PDF is ready").waitFor({ timeout: 60000 });
+  await closeReadyDialog(page, "Your ID card PDF is ready");
   assert(dl.suggested === "id-card.pdf", `unexpected filename ${dl.suggested}`);
   const pdf = await PDFDocument.load(dl.bytes);
   assert(pdf.getPageCount() === 1, `expected 1 page with only a front, got ${pdf.getPageCount()}`);

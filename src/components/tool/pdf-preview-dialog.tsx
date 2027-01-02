@@ -4,8 +4,8 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "@/components/icons";
 import { cx } from "@/lib/cx";
-import { canShareFile, shareFile } from "@/lib/download";
-import { formatBytes } from "@/lib/format";
+import { canShareFile, copyTextToClipboard, isInAppBrowser, prefersNativeShare, shareFile } from "@/lib/download";
+import { formatBytes, sanitizeFilename } from "@/lib/format";
 
 export interface PdfPreviewDialogProps {
   /** The real PDF file that Download / Open in new tab use. */
@@ -30,14 +30,32 @@ export function PdfPreviewDialog({ pdfBlob, filename, pageCount, pages, onClose 
   const [pageUrls, setPageUrls] = useState<string[]>([]);
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [shareSupported, setShareSupported] = useState(false);
+  const [shareFailed, setShareFailed] = useState(false);
+  const [shareFirst, setShareFirst] = useState(false);
+  const [inApp, setInApp] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const safeName = sanitizeFilename(filename, "scan.pdf");
 
   useEffect(() => {
     setMounted(true);
+    setInApp(isInAppBrowser());
+    setShareFirst(prefersNativeShare());
   }, []);
 
   useEffect(() => {
     setShareSupported(canShareFile(pdfBlob, filename));
   }, [pdfBlob, filename]);
+
+  const handleShare = async () => {
+    setShareFailed(false);
+    const ok = await shareFile(pdfBlob, filename, "Scanned PDF");
+    if (!ok) setShareFailed(true);
+  };
+
+  const copyPageLink = async () => {
+    const ok = await copyTextToClipboard(window.location.href);
+    setCopiedLink(ok);
+  };
 
   useEffect(() => {
     if (!mounted) return;
@@ -64,11 +82,46 @@ export function PdfPreviewDialog({ pdfBlob, filename, pageCount, pages, onClose 
     setPdfUrl(documentUrl);
     return () => {
       for (const url of imageUrls) URL.revokeObjectURL(url);
-      URL.revokeObjectURL(documentUrl);
+      // Give "Open in new tab" time to load the PDF before the URL expires.
+      window.setTimeout(() => URL.revokeObjectURL(documentUrl), 60_000);
     };
   }, [mounted, pages, pdfBlob]);
 
   if (!mounted) return null;
+
+  const shareIsPrimary = shareSupported && shareFirst;
+  const downloadButton = pdfUrl ? (
+    <a
+      href={pdfUrl}
+      download={safeName}
+      className={cx(
+        BUTTON_BASE,
+        "py-2.5",
+        shareIsPrimary
+          ? "border border-white/20 bg-white/5 px-4 text-white/85 hover:bg-white/10"
+          : "flex-1 bg-[#178566] px-5 text-white hover:bg-[#116b52]",
+      )}
+    >
+      <Icon name="download" className="h-4 w-4" />
+      Download PDF
+    </a>
+  ) : null;
+  const shareButton = shareSupported ? (
+    <button
+      type="button"
+      onClick={() => void handleShare()}
+      className={cx(
+        BUTTON_BASE,
+        "py-2.5",
+        shareIsPrimary
+          ? "flex-1 bg-[#178566] px-5 text-white hover:bg-[#116b52]"
+          : "border border-white/20 bg-white/5 px-4 text-white/85 hover:bg-white/10",
+      )}
+    >
+      <Icon name="save" className="h-4 w-4" />
+      Share / Save
+    </button>
+  ) : null;
 
   return createPortal(
     <div
@@ -130,43 +183,62 @@ export function PdfPreviewDialog({ pdfBlob, filename, pageCount, pages, onClose 
           paddingRight: "max(0.75rem, env(safe-area-inset-right, 0px))",
         }}
       >
-        <div className="mx-auto flex max-w-3xl flex-wrap items-center gap-2.5">
-          {pdfUrl && (
-            <a
-              href={pdfUrl}
-              download={filename}
-              className={cx(BUTTON_BASE, "flex-1 bg-[#178566] px-5 py-2.5 text-white hover:bg-[#116b52]")}
-            >
-              <Icon name="download" className="h-4 w-4" />
-              Download PDF
-            </a>
+        <div className="mx-auto max-w-3xl">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {shareIsPrimary ? (
+              <>
+                {shareButton}
+                {downloadButton}
+              </>
+            ) : (
+              <>
+                {downloadButton}
+                {shareButton}
+              </>
+            )}
+            {pdfUrl && (
+              <a
+                href={pdfUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={cx(
+                  BUTTON_BASE,
+                  "border border-white/20 bg-white/5 px-4 py-2.5 text-white/85 hover:bg-white/10",
+                )}
+              >
+                <Icon name="eye" className="h-4 w-4" />
+                Open in new tab
+              </a>
+            )}
+          </div>
+          {shareFailed && (
+            <p role="alert" className="mt-2 text-center text-xs leading-relaxed text-[#ffb4ad]">
+              Your browser blocked the share sheet. Tap Download PDF, or open the PDF in a new tab and use its share
+              button.
+            </p>
           )}
-          {shareSupported && (
-            <button
-              type="button"
-              onClick={() => void shareFile(pdfBlob, filename, "Scanned PDF")}
-              className={cx(
-                BUTTON_BASE,
-                "border border-white/20 bg-white/5 px-4 py-2.5 text-white/85 hover:bg-white/10",
-              )}
-            >
-              <Icon name="save" className="h-4 w-4" />
-              Share / Save
-            </button>
+          {inApp && (
+            <div className="mt-2 flex flex-wrap items-center justify-center gap-2 text-[11px] leading-relaxed text-white/55">
+              <span>
+                You are in an app&apos;s built-in browser, which often blocks downloads. Reopen this page in Chrome or
+                Safari.
+              </span>
+              <button
+                type="button"
+                onClick={() => void copyPageLink()}
+                className="inline-flex select-none items-center gap-1.5 rounded-full border border-white/20 bg-white/5 px-3 py-1.5 text-[11px] font-semibold text-white/85 transition hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3ec9a4]"
+              >
+                <Icon name="copy" className="h-3 w-3" />
+                {copiedLink ? "Link copied" : "Copy page link"}
+              </button>
+            </div>
           )}
-          {pdfUrl && (
-            <a
-              href={pdfUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={cx(
-                BUTTON_BASE,
-                "border border-white/20 bg-white/5 px-4 py-2.5 text-white/85 hover:bg-white/10",
-              )}
-            >
-              <Icon name="eye" className="h-4 w-4" />
-              Open in new tab
-            </a>
+          {!inApp && shareSupported && !shareFailed && (
+            <p className="mt-2 text-center text-[11px] leading-relaxed text-white/50">
+              {shareFirst
+                ? "Tap Share / Save → Save to Files to keep the PDF, or download it directly."
+                : "On iPhone, Share / Save → Save to Files saves the PDF even if downloads are blocked."}
+            </p>
           )}
         </div>
       </footer>
