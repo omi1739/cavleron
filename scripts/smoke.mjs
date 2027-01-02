@@ -600,8 +600,17 @@ async function closeReadyDialog(page, expectedTitle) {
   const link = dialog.getByRole("link", { name: /^Download / }).first();
   const href = await link.getAttribute("href");
   const download = await link.getAttribute("download");
-  assert(href?.startsWith("blob:"), "ready dialog download link is not a blob URL");
-  assert(Boolean(download && download.length > 0), "ready dialog download link has no filename");
+  assert(
+    Boolean(href && (href.startsWith("blob:") || href.includes("/__download/"))),
+    `ready dialog download link is not usable (${href})`,
+  );
+  if (href.includes("/__download/")) {
+    // The service worker serves this URL as an attachment. A `download`
+    // attribute would make Chromium bypass the worker and fail.
+    assert(!download, "relayed download link must not use the download attribute");
+  } else {
+    assert(Boolean(download && download.length > 0), "ready dialog download link has no filename");
+  }
   await dialog.getByRole("button", { name: "Done", exact: true }).click();
   await dialog.waitFor({ state: "hidden", timeout: 10000 });
 }
@@ -1029,7 +1038,6 @@ await step("Phone browsers get a full-screen ready sheet with Share / Save first
     isMobile: true,
     userAgent:
       "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 [FBAN/FBIOS;FBAV/462.0.0.0]",
-    serviceWorkers: "block",
   });
   await mobileContext.addInitScript(() => {
     window.__shares = [];
@@ -1063,6 +1071,7 @@ await step("Phone browsers get a full-screen ready sheet with Share / Save first
   });
   try {
     await mobile.goto(`${BASE}/image-to-pdf/`, { waitUntil: "load" });
+    await mobile.waitForFunction(() => Boolean(navigator.serviceWorker?.controller), null, { timeout: 15000 });
     await mobile.getByText("Open this page in Chrome or Safari").waitFor({ timeout: 15000 });
     await mobile.getByRole("button", { name: "Copy link", exact: true }).click();
     await mobile.getByRole("button", { name: "Link copied", exact: true }).waitFor({ timeout: 5000 });
@@ -1084,6 +1093,9 @@ await step("Phone browsers get a full-screen ready sheet with Share / Save first
       const downloadLink = [...node.querySelectorAll("a")].find(
         (link) => link.textContent?.trim() === "Download PDF",
       );
+      const openLink = [...node.querySelectorAll("a")].find(
+        (link) => link.textContent?.trim() === "Open in new tab",
+      );
       const rect = (shareButton ?? downloadLink)?.getBoundingClientRect();
       return {
         hasShare: Boolean(shareButton),
@@ -1096,6 +1108,7 @@ await step("Phone browsers get a full-screen ready sheet with Share / Save first
         sharePrimary: Boolean(shareButton?.className.includes("bg-brand-solid")),
         downloadHref: downloadLink?.getAttribute("href") ?? "",
         downloadName: downloadLink?.getAttribute("download") ?? "",
+        openHref: openLink?.getAttribute("href") ?? "",
         actionBottom: rect ? rect.bottom : 99999,
         viewportHeight: window.innerHeight,
         viewportWidth: window.innerWidth,
@@ -1104,8 +1117,18 @@ await step("Phone browsers get a full-screen ready sheet with Share / Save first
     });
     assert(layout.hasShare && layout.hasDownload, "ready sheet is missing Share / Save or Download PDF");
     assert(layout.shareFirst && layout.sharePrimary, "Share / Save should be the primary action on a phone");
-    assert(layout.downloadHref.startsWith("blob:"), "mobile download link is not a blob URL");
-    assert(layout.downloadName === "image-to-pdf.pdf", `unexpected download filename ${layout.downloadName}`);
+    assert(
+      layout.downloadHref.startsWith(`${BASE}/__download/`),
+      `mobile download link is not relayed through the service worker (${layout.downloadHref})`,
+    );
+    assert(
+      layout.openHref.startsWith(`${BASE}/__download/`) && layout.openHref.endsWith("?inline=1"),
+      `mobile open link is not relayed through the service worker (${layout.openHref})`,
+    );
+    assert(
+      layout.downloadName === "",
+      `relayed download link must not set a download attribute (${layout.downloadName})`,
+    );
     assert(
       layout.actionBottom <= layout.viewportHeight + 1,
       `primary action is below the fold (${layout.actionBottom} > ${layout.viewportHeight})`,
@@ -1132,6 +1155,23 @@ await step("Phone browsers get a full-screen ready sheet with Share / Save first
     const tapped = await downloadByClick(mobile, sheet.getByRole("link", { name: "Download PDF", exact: true }));
     assert(tapped.suggested === "image-to-pdf.pdf", `unexpected mobile download filename ${tapped.suggested}`);
     assert(tapped.bytes.subarray(0, 5).toString("ascii") === "%PDF-", "mobile tapped PDF missing header");
+
+    const inline = await mobile.evaluate(async (url) => {
+      const response = await fetch(url);
+      return {
+        status: response.status,
+        type: response.headers.get("content-type"),
+        disposition: response.headers.get("content-disposition"),
+      };
+    }, layout.openHref);
+    assert(
+      inline.status === 200 && inline.type === "application/pdf",
+      `inline relay response is wrong: ${JSON.stringify(inline)}`,
+    );
+    assert(
+      Boolean(inline.disposition?.startsWith("inline")),
+      `inline relay disposition is wrong: ${inline.disposition}`,
+    );
 
     await sheet.getByRole("button", { name: "Copy page link", exact: true }).click();
     await sheet.getByRole("button", { name: "Page link copied", exact: true }).waitFor({ timeout: 5000 });

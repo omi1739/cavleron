@@ -6,9 +6,10 @@
  *   which never passes through this worker.
  * - Same-origin GET requests only; cross-origin requests are ignored.
  */
-const VERSION = "student-toolkit-v17";
+const VERSION = "student-toolkit-v18";
 const STATIC_CACHE = `${VERSION}-static`;
 const PAGE_CACHE = `${VERSION}-pages`;
+const DOWNLOAD_CACHE = "student-toolkit-downloads";
 const PRECACHE_URLS = ["/"];
 
 self.addEventListener("install", (event) => {
@@ -61,6 +62,52 @@ async function cacheFirst(request) {
   return response;
 }
 
+/**
+ * Serves files prepared by the app under /__download/... as a real download
+ * response. This avoids blob: URL downloads, which many mobile browsers and
+ * standalone PWAs silently ignore.
+ */
+async function serveDownload(url) {
+  try {
+    const cache = await caches.open(DOWNLOAD_CACHE);
+    const key = `${url.origin}${url.pathname}`;
+    const cached = await cache.match(key);
+    if (!cached) {
+      return new Response("This download has expired. Go back and create the file again.", {
+        status: 404,
+        headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
+      });
+    }
+    let name = "download";
+    try {
+      name = decodeURIComponent(cached.headers.get("X-Download-Filename") || "download");
+    } catch {
+      name = cached.headers.get("X-Download-Filename") || "download";
+    }
+    const ascii = name.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
+    const inline = url.searchParams.get("inline") === "1";
+    const headers = new Headers();
+    headers.set("Content-Type", cached.headers.get("Content-Type") || "application/octet-stream");
+    headers.set(
+      "Content-Disposition",
+      `${inline ? "inline" : "attachment"}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`,
+    );
+    headers.set("Cache-Control", "no-store");
+    headers.set("X-Content-Type-Options", "nosniff");
+    // Read the cached blob so the response has a stable, complete body with a
+    // Content-Length; streaming cached.body directly can cancel in mobile
+    // download managers.
+    const body = await cached.blob();
+    headers.set("Content-Length", String(body.size));
+    return new Response(body, { status: 200, headers });
+  } catch {
+    return new Response("The download could not be prepared.", {
+      status: 500,
+      headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
+    });
+  }
+}
+
 async function networkFirstPage(request) {
   const cache = await caches.open(PAGE_CACHE);
   try {
@@ -81,6 +128,15 @@ async function networkFirstPage(request) {
   }
 }
 
+// Lets pages detect that this worker version supports /__download/ relaying
+// (an older active worker would ignore the probe and the page falls back to a
+// blob link instead of navigating to a missing path).
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "student-toolkit:relay-check" && event.ports[0]) {
+    event.ports[0].postMessage({ ok: true, version: VERSION });
+  }
+});
+
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   if (request.method !== "GET") return;
@@ -88,6 +144,11 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
   if (url.protocol !== "http:" && url.protocol !== "https:") return;
+
+  if (url.pathname.startsWith("/__download/")) {
+    event.respondWith(serveDownload(url));
+    return;
+  }
 
   if (request.mode === "navigate") {
     event.respondWith(networkFirstPage(request));

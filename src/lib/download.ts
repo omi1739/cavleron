@@ -60,7 +60,7 @@ export async function downloadBlobsSequentially(
 }
 
 const IN_APP_BROWSER_PATTERN =
-  /FBAN|FBAV|FB_IAB|Instagram|Line\/|MicroMessenger|; wv\)|WebView|Twitter|Telegram|Viber|WhatsApp|Snapchat|TikTok|BytedanceWebview|musical_ly|LinkedInApp|Pinterest|GSA\/|imo\b/i;
+  /FBAN|FBAV|FB_IAB|Messenger|Instagram|Threads|Line\/|MicroMessenger|; wv\b|WebView|Twitter|Telegram|Viber|WhatsApp|Snapchat|TikTok|BytedanceWebview|musical_ly|LinkedInApp|Pinterest|Reddit|Discord|Slack|Teams|KakaoTalk|Zalo|Tumblr|VKApp|OKApp|GSA\/|imo\b/i;
 
 /**
  * True for the built-in WebViews of apps such as Facebook, Messenger,

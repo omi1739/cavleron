@@ -8,6 +8,7 @@ import { DownloadReady, DownloadReadyDialog } from "@/components/tool/download-r
 import { InAppBrowserNotice } from "@/components/tool/in-app-browser-notice";
 import { ScanCameraSession } from "@/components/tool/scan-camera-session";
 import { autoDownloadBlob } from "@/lib/download";
+import { createRelayLinks } from "@/lib/download-relay";
 import { getErrorMessage } from "@/lib/errors";
 import { IMAGE_LABEL, LIMITS, inspectImage, validateImageFile, type ImageKind } from "@/lib/files";
 import { normalizeAngle } from "@/lib/image/math";
@@ -50,6 +51,9 @@ interface SourceItem {
 
 interface ExportResult {
   blob: Blob;
+  filename: string;
+  downloadUrl?: string;
+  openUrl?: string;
   pageCount: number;
   size: number;
   signature: string;
@@ -181,6 +185,8 @@ export function ImagesToPdfTool() {
   const [imageResult, setImageResult] = useState<{
     blob: Blob;
     url: string;
+    downloadUrl?: string;
+    openUrl?: string;
     filename: string;
     title: string;
     downloadLabel: string;
@@ -331,9 +337,13 @@ export function ImagesToPdfTool() {
           if (label) setProgressLabel(label);
         },
       );
+      const links = await createRelayLinks(exported.blob, filename);
       if (cancelRef.current) return;
       setResult({
         blob: exported.blob,
+        filename,
+        downloadUrl: links?.download,
+        openUrl: links?.open,
         pageCount: exported.pageCount,
         size: exported.size,
         signature: signatureAtStart,
@@ -402,7 +412,17 @@ export function ImagesToPdfTool() {
         meta = `${list.length} pages · ${formatBytes(blob.size)}`;
       }
       const url = URL.createObjectURL(blob);
-      setImageResult({ blob, url, filename, title, downloadLabel, meta });
+      const links = await createRelayLinks(blob, filename);
+      setImageResult({
+        blob,
+        url,
+        downloadUrl: links?.download,
+        openUrl: links?.open,
+        filename,
+        title,
+        downloadLabel,
+        meta,
+      });
       autoDownloadBlob(blob, filename);
       setReadyDialog("image");
     } catch (err) {
@@ -639,8 +659,10 @@ export function ImagesToPdfTool() {
                 {resultUrl && readyDialog !== "pdf" && (
                   <DownloadReady
                     url={resultUrl}
+                    downloadUrl={result.downloadUrl}
+                    openUrl={result.openUrl}
                     blob={result.blob}
-                    filename={items.length === 1 ? "image-to-pdf.pdf" : "images-to-pdf.pdf"}
+                    filename={result.filename}
                     title="Your PDF is ready"
                     downloadLabel="Download PDF"
                     meta={`${result.pageCount} ${result.pageCount === 1 ? "page" : "pages"} · ${formatBytes(result.size)}`}
@@ -653,6 +675,8 @@ export function ImagesToPdfTool() {
             {imageResult && readyDialog !== "image" && (
               <DownloadReady
                 url={imageResult.url}
+                downloadUrl={imageResult.downloadUrl}
+                openUrl={imageResult.openUrl}
                 blob={imageResult.blob}
                 filename={imageResult.filename}
                 title={imageResult.title}
@@ -729,8 +753,10 @@ export function ImagesToPdfTool() {
       {result && resultUrl && readyDialog === "pdf" && (
         <DownloadReadyDialog
           url={resultUrl}
+          downloadUrl={result.downloadUrl}
+          openUrl={result.openUrl}
           blob={result.blob}
-          filename={items.length === 1 ? "image-to-pdf.pdf" : "images-to-pdf.pdf"}
+          filename={result.filename}
           title="Your PDF is ready"
           downloadLabel="Download PDF"
           meta={`${result.pageCount} ${result.pageCount === 1 ? "page" : "pages"} · ${formatBytes(result.size)}`}
@@ -742,6 +768,8 @@ export function ImagesToPdfTool() {
       {imageResult && readyDialog === "image" && (
         <DownloadReadyDialog
           url={imageResult.url}
+          downloadUrl={imageResult.downloadUrl}
+          openUrl={imageResult.openUrl}
           blob={imageResult.blob}
           filename={imageResult.filename}
           title={imageResult.title}

@@ -8,6 +8,7 @@ import { DownloadReady, DownloadReadyDialog } from "@/components/tool/download-r
 import { InAppBrowserNotice } from "@/components/tool/in-app-browser-notice";
 import { FileDropzone } from "@/components/tool/file-dropzone";
 import { autoDownloadBlob } from "@/lib/download";
+import { createRelayLinks } from "@/lib/download-relay";
 import { getErrorMessage } from "@/lib/errors";
 import { IMAGE_LABEL, inspectImage, validateImageFile, type ImageKind } from "@/lib/files";
 import { formatBytes } from "@/lib/format";
@@ -78,7 +79,14 @@ export function IdCardScannerTool() {
   const [exporting, setExporting] = useState(false);
   const [exportProgress, setExportProgress] = useState(0);
   const [exportLabel, setExportLabel] = useState<string | undefined>(undefined);
-  const [result, setResult] = useState<{ blob: Blob; url: string; pageCount: number; size: number } | null>(null);
+  const [result, setResult] = useState<{
+    blob: Blob;
+    url: string;
+    downloadUrl?: string;
+    openUrl?: string;
+    pageCount: number;
+    size: number;
+  } | null>(null);
   const [readyDialogOpen, setReadyDialogOpen] = useState(false);
 
   const urlsRef = useRef<Set<string>>(new Set());
@@ -276,8 +284,16 @@ export function IdCardScannerTool() {
         },
       );
       const url = trackUrl(URL.createObjectURL(pdf.blob));
+      const links = await createRelayLinks(pdf.blob, "id-card.pdf");
       releaseUrl(result?.url);
-      setResult({ blob: pdf.blob, url, pageCount: pdf.pageCount, size: pdf.size });
+      setResult({
+        blob: pdf.blob,
+        url,
+        downloadUrl: links?.download,
+        openUrl: links?.open,
+        pageCount: pdf.pageCount,
+        size: pdf.size,
+      });
       setExportProgress(100);
       // Try an immediate download on browsers that allow it, and always open
       // the ready sheet so a fresh tap can save on phones that block async
@@ -543,6 +559,8 @@ export function IdCardScannerTool() {
         {result && !readyDialogOpen && (
           <DownloadReady
             url={result.url}
+            downloadUrl={result.downloadUrl}
+            openUrl={result.openUrl}
             blob={result.blob}
             filename="id-card.pdf"
             title="Your ID card PDF is ready"
@@ -556,6 +574,8 @@ export function IdCardScannerTool() {
       {result && readyDialogOpen && (
         <DownloadReadyDialog
           url={result.url}
+          downloadUrl={result.downloadUrl}
+          openUrl={result.openUrl}
           blob={result.blob}
           filename="id-card.pdf"
           title="Your ID card PDF is ready"

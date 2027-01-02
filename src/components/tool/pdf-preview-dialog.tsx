@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { Icon } from "@/components/icons";
 import { cx } from "@/lib/cx";
 import { canShareFile, copyTextToClipboard, isInAppBrowser, prefersNativeShare, shareFile } from "@/lib/download";
+import { createRelayLinks } from "@/lib/download-relay";
 import { formatBytes, sanitizeFilename } from "@/lib/format";
 
 export interface PdfPreviewDialogProps {
@@ -29,6 +30,7 @@ export function PdfPreviewDialog({ pdfBlob, filename, pageCount, pages, onClose 
   const [mounted, setMounted] = useState(false);
   const [pageUrls, setPageUrls] = useState<string[]>([]);
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
+  const [relay, setRelay] = useState<{ download: string; open: string } | null>(null);
   const [shareSupported, setShareSupported] = useState(false);
   const [shareFailed, setShareFailed] = useState(false);
   const [shareFirst, setShareFirst] = useState(false);
@@ -87,13 +89,36 @@ export function PdfPreviewDialog({ pdfBlob, filename, pageCount, pages, onClose 
     };
   }, [mounted, pages, pdfBlob]);
 
+  // Prefer a real same-origin URL served by the service worker for Download
+  // and Open; blob: anchors are ignored by some phone browsers and PWAs.
+  useEffect(() => {
+    if (!mounted) return;
+    let active = true;
+    void createRelayLinks(pdfBlob, filename).then((links) => {
+      if (!active) return;
+      setRelay(links ? { download: links.download, open: links.open } : null);
+    });
+    return () => {
+      active = false;
+    };
+  }, [mounted, pdfBlob, filename]);
+
   if (!mounted) return null;
 
+  const downloadHref = relay?.download ?? pdfUrl;
+  const openHref = relay?.open ?? pdfUrl;
+  // Never add `download` to a relayed URL: Chrome then skips the service
+  // worker and requests the missing static file directly. Plain navigation
+  // reaches the worker, whose attachment header triggers the real download.
+  const downloadAttrs = relay
+    ? { href: relay.download }
+    : pdfUrl
+      ? { href: pdfUrl, download: safeName }
+      : null;
   const shareIsPrimary = shareSupported && shareFirst;
-  const downloadButton = pdfUrl ? (
+  const downloadButton = downloadAttrs ? (
     <a
-      href={pdfUrl}
-      download={safeName}
+      {...downloadAttrs}
       className={cx(
         BUTTON_BASE,
         "py-2.5",
@@ -196,9 +221,9 @@ export function PdfPreviewDialog({ pdfBlob, filename, pageCount, pages, onClose 
                 {shareButton}
               </>
             )}
-            {pdfUrl && (
+            {openHref && (
               <a
-                href={pdfUrl}
+                href={openHref}
                 target="_blank"
                 rel="noopener noreferrer"
                 className={cx(

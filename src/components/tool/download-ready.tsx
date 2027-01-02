@@ -31,8 +31,12 @@ const DIALOG_SECONDARY = cx(
 );
 
 export interface DownloadReadyProps {
-  /** Object URL of the finished file. */
+  /** Blob URL of the finished file (fallback and share source). */
   url: string;
+  /** Real same-origin URL served by the service worker as an attachment. */
+  downloadUrl?: string;
+  /** Real same-origin URL served inline for the browser's file viewer. */
+  openUrl?: string;
   blob: Blob;
   filename: string;
   title: string;
@@ -82,6 +86,8 @@ function useDownloadEnvironment(): { inApp: boolean; nativeShareFirst: boolean }
  */
 export function DownloadReady({
   url,
+  downloadUrl,
+  openUrl,
   blob,
   filename,
   title,
@@ -93,6 +99,12 @@ export function DownloadReady({
   const { failed, share } = useShareAction(blob, filename, title);
   const { inApp } = useDownloadEnvironment();
   const safeName = sanitizeFilename(filename, "download");
+  const openHref = openUrl ?? url;
+  // A relayed same-origin URL must NOT use the `download` attribute: Chromium
+  // then bypasses the service worker and fetches a nonexistent static path.
+  // A plain navigation reaches the worker, whose Content-Disposition header
+  // makes the browser save the file without leaving the page.
+  const downloadAttrs = downloadUrl ? { href: downloadUrl } : { href: url, download: safeName };
 
   return (
     <div className="mt-4 rounded-2xl border border-ok/30 bg-ok-soft/40 p-4">
@@ -113,7 +125,7 @@ export function DownloadReady({
         Tap {downloadLabel} to save the file. If nothing happens, use Share / Save or open it in a new tab.
       </p>
       <div className="mt-3 flex flex-wrap items-center gap-2.5">
-        <a href={url} download={safeName} className={PRIMARY}>
+        <a {...downloadAttrs} className={PRIMARY}>
           <Icon name="download" className="h-4 w-4" />
           {downloadLabel}
         </a>
@@ -124,7 +136,7 @@ export function DownloadReady({
           </button>
         )}
         {showOpen && (
-          <a href={url} target="_blank" rel="noopener noreferrer" className={SECONDARY}>
+          <a href={openHref} target="_blank" rel="noopener noreferrer" className={SECONDARY}>
             <Icon name="eye" className="h-4 w-4" />
             Open in new tab
           </a>
@@ -157,6 +169,8 @@ export interface DownloadReadyDialogProps extends DownloadReadyProps {
  */
 export function DownloadReadyDialog({
   url,
+  downloadUrl,
+  openUrl,
   blob,
   filename,
   title,
@@ -171,6 +185,8 @@ export function DownloadReadyDialog({
   const { failed, share } = useShareAction(blob, filename, title);
   const { inApp, nativeShareFirst } = useDownloadEnvironment();
   const safeName = sanitizeFilename(filename, "download");
+  const openHref = openUrl ?? url;
+  const downloadAttrs = downloadUrl ? { href: downloadUrl } : { href: url, download: safeName };
 
   useEffect(() => {
     setMounted(true);
@@ -206,7 +222,7 @@ export function DownloadReadyDialog({
 
   const shareFirst = shareSupported && nativeShareFirst;
   const downloadAction = (
-    <a href={url} download={safeName} className={shareFirst ? DIALOG_SECONDARY : DIALOG_PRIMARY}>
+    <a {...downloadAttrs} className={shareFirst ? DIALOG_SECONDARY : DIALOG_PRIMARY}>
       <Icon name="download" className="h-4 w-4" />
       {downloadLabel}
     </a>
@@ -292,7 +308,7 @@ export function DownloadReadyDialog({
             </>
           )}
           {showOpen && (
-            <a href={url} target="_blank" rel="noopener noreferrer" className={DIALOG_SECONDARY}>
+            <a href={openHref} target="_blank" rel="noopener noreferrer" className={DIALOG_SECONDARY}>
               <Icon name="eye" className="h-4 w-4" />
               Open in new tab
             </a>

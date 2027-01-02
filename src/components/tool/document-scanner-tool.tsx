@@ -9,6 +9,7 @@ import { InAppBrowserNotice } from "@/components/tool/in-app-browser-notice";
 import { PdfPreviewDialog } from "@/components/tool/pdf-preview-dialog";
 import { ScanCameraSession } from "@/components/tool/scan-camera-session";
 import { autoDownloadBlob } from "@/lib/download";
+import { createRelayLinks } from "@/lib/download-relay";
 import { cx } from "@/lib/cx";
 import { getErrorMessage } from "@/lib/errors";
 import { IMAGE_LABEL, LIMITS, inspectImage, validateImageFile, type ImageKind } from "@/lib/files";
@@ -131,12 +132,21 @@ export function DocumentScannerTool() {
     pageCount: number;
     pages: Blob[];
   } | null>(null);
-  const [result, setResult] = useState<{ blob: Blob; url: string; pageCount: number; size: number } | null>(null);
+  const [result, setResult] = useState<{
+    blob: Blob;
+    url: string;
+    downloadUrl?: string;
+    openUrl?: string;
+    pageCount: number;
+    size: number;
+  } | null>(null);
   /** Which finished file the full-screen "ready" dialog is showing. */
   const [readyDialog, setReadyDialog] = useState<"pdf" | "image" | null>(null);
   const [imageResult, setImageResult] = useState<{
     blob: Blob;
     url: string;
+    downloadUrl?: string;
+    openUrl?: string;
     filename: string;
     title: string;
     downloadLabel: string;
@@ -471,14 +481,23 @@ export function DocumentScannerTool() {
           if (progress.label) setExportLabel(progress.label);
         },
       );
+      const filename = pdfFileName(list.map((page) => page.name));
       const url = trackUrl(URL.createObjectURL(pdf.blob));
+      const links = await createRelayLinks(pdf.blob, filename);
       releaseUrl(result?.url);
-      setResult({ blob: pdf.blob, url, pageCount: pdf.pageCount, size: pdf.size });
+      setResult({
+        blob: pdf.blob,
+        url,
+        downloadUrl: links?.download,
+        openUrl: links?.open,
+        pageCount: pdf.pageCount,
+        size: pdf.size,
+      });
       setExportProgress(100);
       // Try an immediate download on browsers that allow it, and always open
       // the ready sheet so a fresh tap can save on phones that block async
       // downloads.
-      autoDownloadBlob(pdf.blob, pdfFileName(list.map((page) => page.name)));
+      autoDownloadBlob(pdf.blob, filename);
       setReadyDialog("pdf");
     } catch (err) {
       if (!isCancelled(err)) {
@@ -573,8 +592,18 @@ export function DocumentScannerTool() {
         meta = `${list.length} pages · ${formatBytes(blob.size)}`;
       }
       const url = trackUrl(URL.createObjectURL(blob));
+      const links = await createRelayLinks(blob, filename);
       releaseUrl(imageResult?.url);
-      setImageResult({ blob, url, filename, title, downloadLabel, meta });
+      setImageResult({
+        blob,
+        url,
+        downloadUrl: links?.download,
+        openUrl: links?.open,
+        filename,
+        title,
+        downloadLabel,
+        meta,
+      });
       autoDownloadBlob(blob, filename);
       setReadyDialog("image");
     } catch (err) {
@@ -1108,6 +1137,8 @@ export function DocumentScannerTool() {
           {result && readyDialog !== "pdf" && (
             <DownloadReady
               url={result.url}
+              downloadUrl={result.downloadUrl}
+              openUrl={result.openUrl}
               blob={result.blob}
               filename={pdfFileName(pages.map((page) => page.name))}
               title="Your PDF is ready"
@@ -1120,6 +1151,8 @@ export function DocumentScannerTool() {
           {imageResult && readyDialog !== "image" && (
             <DownloadReady
               url={imageResult.url}
+              downloadUrl={imageResult.downloadUrl}
+              openUrl={imageResult.openUrl}
               blob={imageResult.blob}
               filename={imageResult.filename}
               title={imageResult.title}
@@ -1134,6 +1167,8 @@ export function DocumentScannerTool() {
       {result && readyDialog === "pdf" && (
         <DownloadReadyDialog
           url={result.url}
+          downloadUrl={result.downloadUrl}
+          openUrl={result.openUrl}
           blob={result.blob}
           filename={pdfFileName(pages.map((page) => page.name))}
           title="Your PDF is ready"
@@ -1147,6 +1182,8 @@ export function DocumentScannerTool() {
       {imageResult && readyDialog === "image" && (
         <DownloadReadyDialog
           url={imageResult.url}
+          downloadUrl={imageResult.downloadUrl}
+          openUrl={imageResult.openUrl}
           blob={imageResult.blob}
           filename={imageResult.filename}
           title={imageResult.title}

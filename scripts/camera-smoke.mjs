@@ -313,7 +313,14 @@ async function closeReadyDialog(expectedTitle) {
   }
   const link = sheet.getByRole("link", { name: /^Download / }).first();
   const href = await link.getAttribute("href");
-  assert(Boolean(href && href.startsWith("blob:")), "ready sheet download link is not a blob URL");
+  const download = await link.getAttribute("download");
+  assert(
+    Boolean(href && (href.startsWith("blob:") || href.includes("/__download/"))),
+    `ready sheet download link is not usable (${href})`,
+  );
+  if (href.includes("/__download/")) {
+    assert(!download, "relayed download link must not use the download attribute");
+  }
   await sheet.getByRole("button", { name: "Done", exact: true }).click();
   await sheet.waitFor({ state: "hidden", timeout: 10000 });
 }
@@ -527,7 +534,11 @@ await step("Download as PDF/JPG/PNG save the captured pages straight away", asyn
   const freshPromise = page.waitForEvent("download", { timeout: 30000 });
   await readySheet.getByRole("link", { name: /^Download PDF$/ }).click();
   const freshDownload = await freshPromise;
+  const freshFile = path.join(WORK, `fresh-${freshDownload.suggestedFilename()}`);
+  await freshDownload.saveAs(freshFile);
+  const freshBytes = await readFile(freshFile);
   assert(freshDownload.suggestedFilename().endsWith(".pdf"), "ready sheet did not download a PDF");
+  assert(freshBytes.subarray(0, 5).toString("ascii") === "%PDF-", "ready sheet PDF missing header");
   await closeReadyDialog("Your PDF is ready");
 
   // Multiple images download as one ZIP archive: check both image formats.
